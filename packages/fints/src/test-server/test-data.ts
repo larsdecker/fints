@@ -126,7 +126,7 @@ export function buildTestPain001ForStandingOrder(): string {
         "      <ChrgBr>SLEV</ChrgBr>",
         "      <CdtTrfTxInf>",
         "        <PmtId><EndToEndId>STND-E2E-001</EndToEndId></PmtId>",
-        "        <Amt><InstdAmt Ccy=\"EUR\">500.00</InstdAmt></Amt>",
+        '        <Amt><InstdAmt Ccy="EUR">500.00</InstdAmt></Amt>',
         "        <CdtrAgt><FinInstnId><BIC>COBADEFFXXX</BIC></FinInstnId></CdtrAgt>",
         "        <Cdtr><Nm>Immobilien Verwaltung GmbH</Nm></Cdtr>",
         "        <CdtrAcct><Id><IBAN>DE27100777770209299700</IBAN></Id></CdtrAcct>",
