@@ -169,6 +169,23 @@ describe("parsePaymentReferenceTan security", () => {
     });
 });
 
+describe("assemblePaymentReference bank and return references", () => {
+    test("parses BREF+ as bank reference", () => {
+        const result = assemblePaymentReference([{ code: 20, content: "BREF+BANK123" }]);
+        expect(result.bank).toBe("BANK123");
+        expect(result.back).toBeUndefined();
+    });
+
+    test("keeps BREF+ and RREF+ apart when both are present", () => {
+        const result = assemblePaymentReference([
+            { code: 20, content: "BREF+BANK123" },
+            { code: 21, content: "RREF+RETURN456" },
+        ]);
+        expect(result.bank).toBe("BANK123");
+        expect(result.back).toBe("RETURN456");
+    });
+});
+
 describe("assemblePaymentReference security", () => {
     test("throws error when a section content exceeds 10000 characters", () => {
         const sections = [
