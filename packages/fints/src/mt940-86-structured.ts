@@ -119,7 +119,7 @@ export function assemblePaymentReference(references: Section[]): PaymentReferenc
             } else if (content.startsWith("PURP+")) {
                 add("purpose", content.substr(5));
             } else if (content.startsWith("BREF+")) {
-                add("back", content.substr(5));
+                add("bank", content.substr(5));
             } else if (content.startsWith("RREF+")) {
                 add("back", content.substr(5));
             } else if (content.startsWith("DATUM ")) {
