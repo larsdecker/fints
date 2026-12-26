@@ -73,6 +73,30 @@ describe("parseCamt052", () => {
         expect(statement.closingBalance?.date).toEqual(new Date("2024-01-02"));
     });
 
+    test("sets isCredit on balances from CdtDbtInd", () => {
+        const balance = (code: string, indicator: string) =>
+            `<Bal><Tp><CdOrPrtry><Cd>${code}</Cd></CdOrPrtry></Tp><Amt Ccy="EUR">200.00</Amt>${indicator}<Dt><Dt>2026-11-14</Dt></Dt></Bal>`;
+        const report = (opening: string, closing: string) =>
+            `<Document><BkToCstmrAcctRpt><Rpt>${balance("OPBD", opening)}${balance("CLBD", closing)}</Rpt></BkToCstmrAcctRpt></Document>`;
+        const credit = "<CdtDbtInd>CRDT</CdtDbtInd>";
+        const debit = "<CdtDbtInd>DBIT</CdtDbtInd>";
+        const expected = { date: new Date("2026-11-14"), currency: "EUR", value: 200 };
+
+        const [first] = parse(report(credit, debit));
+        expect(first.openingBalance).toEqual({ ...expected, isCredit: true });
+        expect(first.closingBalance).toEqual({ ...expected, isCredit: false });
+
+        const [second] = parse(report(debit, credit));
+        expect(second.openingBalance).toEqual({ ...expected, isCredit: false });
+        expect(second.closingBalance).toEqual({ ...expected, isCredit: true });
+    });
+
+    test("treats balances without CdtDbtInd as credit", () => {
+        const [statement] = parse(MINIMAL_XML);
+        expect(statement.openingBalance.isCredit).toBe(true);
+        expect(statement.closingBalance.isCredit).toBe(true);
+    });
+
     test("parses correct number of transactions", () => {
         const [statement] = parse(MINIMAL_XML);
         expect(statement.transactions).toHaveLength(2);
