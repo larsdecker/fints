@@ -127,5 +127,5 @@ Die Ende-zu-Ende-Tests lassen den echten `PinTanClient` gegen den Server laufen.
 Hauptordner, dann:
 
 ```bash
-(cd ../packages/fints && npx tsc -p tsconfig-build.json) && go build -o fints-testserver . && node --test e2e/
+(cd ../packages/fints && npx tsc -p tsconfig-build.json) && go build -o fints-testserver . && node --test e2e/scenarios.test.mjs
 ```
