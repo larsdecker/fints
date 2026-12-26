@@ -54,9 +54,7 @@ export class HITAN extends SegmentClass(HITANProps) {
                 this.challengeText = challengeText[0];
             }
             if (challengeHhdUc && challengeHhdUc.length > 0) {
-                [this.challengeMediaType, this.challengeMedia] = Parse.challengeHhdUc(
-                    challengeHhdUc as unknown as string[][],
-                );
+                [this.challengeMediaType, this.challengeMedia] = Parse.challengeHhdUc([challengeHhdUc]);
             }
             if (challengeValidUntil && challengeValidUntil.length > 0) {
                 const [dateStr, timeStr] = challengeValidUntil as string[];

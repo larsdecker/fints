@@ -118,13 +118,18 @@ export class Response {
     public returnValues(...segmentClasses: Constructable<HIRMG | HIRMS>[]): Map<string, ReturnValue> {
         const classes = segmentClasses.length === 0 ? [HIRMG, HIRMS] : segmentClasses;
         return classes.reduce((result, currentClass) => {
-            const segment = this.findSegment(currentClass);
-            if (!segment) {
-                return result;
-            }
-            segment.returnValues.forEach((value, key) => result.set(key, value));
+            // A response contains one HIRMS per referenced request segment, so all of them need to be evaluated.
+            const values = new Map<string, ReturnValue>();
+            this.findSegments(currentClass).forEach((segment) => {
+                segment.returnValues.forEach((value, key) => {
+                    if (!values.has(key)) {
+                        values.set(key, value);
+                    }
+                });
+            });
+            values.forEach((value, key) => result.set(key, value));
             return result;
-        }, new Map());
+        }, new Map<string, ReturnValue>());
     }
 
     /**

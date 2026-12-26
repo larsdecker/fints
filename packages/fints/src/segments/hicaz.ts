@@ -1,3 +1,4 @@
+import { decodeXml } from "../utils";
 import { SegmentClass } from "./segment";
 
 export class HICAZProps {
@@ -21,10 +22,10 @@ export class HICAZ extends SegmentClass(HICAZProps) {
         const bookedTransactions = input[2];
         const pendingTransactions = input[3];
         if (bookedTransactions?.[0]) {
-            this.bookedTransactions = bookedTransactions[0];
+            this.bookedTransactions = decodeXml(bookedTransactions[0]);
         }
         if (pendingTransactions?.[0]) {
-            this.pendingTransactions = pendingTransactions[0];
+            this.pendingTransactions = decodeXml(pendingTransactions[0]);
         }
     }
 }

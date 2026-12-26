@@ -43,7 +43,7 @@ describe("Dialog", () => {
             }),
         };
         const dialog = new Dialog(baseConfig, connection as any);
-        expect.assertions(3);
+        expect.assertions(4);
         try {
             await dialog.send(new Request(baseConfig));
             throw new Error("Expected TAN challenge to trigger TanRequiredError.");
@@ -51,6 +51,7 @@ describe("Dialog", () => {
             expect(error).toBeInstanceOf(TanRequiredError);
             expect((error as TanRequiredError).dialog.dialogId).toBe("4711");
             expect(dialog.dialogId).toBe("4711");
+            expect(dialog.msgNo).toBe(2);
         }
     });
 
