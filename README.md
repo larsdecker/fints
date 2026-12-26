@@ -7,6 +7,8 @@ A client library for communicating with [FinTS servers](https://www.hbci-zka.de/
 
 > **Note:** This is a fork and continuation of the excellent work by [Frederick Gnodtke (Prior99)](https://github.com/Prior99/fints). We are grateful for the solid foundation and comprehensive implementation provided by the original project.
 
+> **Testing without a real bank:** [`test-server/`](test-server/README.md) contains a standalone FinTS 3.0 bank simulator (Go) with push approval, TAN and error scenarios.
+
 ---
 
 ## ⚠️ FinTS 4.1 / FinTS 4.0 – Experimental Support
