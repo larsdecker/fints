@@ -7,7 +7,7 @@
  */
 import { Dialog, DialogConfig } from "../../dialog";
 import { MockBankServerV3 } from "../mock-bank-server";
-import { TEST_BANK_V3, TEST_ACCOUNTS_V3 } from "../test-data";
+import { TEST_BANK_V3, TEST_ACCOUNTS_V3, TEST_TAN } from "../test-data";
 import {
     HKSPA,
     HISPA,
@@ -28,6 +28,8 @@ import {
 } from "../../segments";
 import { Request } from "../../request";
 import { PinTanClient } from "../../pin-tan-client";
+import { TanRequiredError } from "../../errors/tan-required-error";
+import { DecoupledTanState } from "../../decoupled-tan";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -640,6 +642,7 @@ describe("FinTS 3.0 Integration: Mock Bank Server", () => {
             const response = await dialog.send(request);
 
             expect(response.success).toBe(true);
+            dialog.pin = "99999";
             await dialog.end();
         });
 
@@ -705,6 +708,76 @@ describe("FinTS 3.0 Integration: Mock Bank Server", () => {
 
         it("changePin() sends HKPAE and succeeds", async () => {
             await expect(client.changePin("newpin99")).resolves.not.toThrow();
+        });
+
+        it("changePin() uses the new PIN for HKEND and all further requests", async () => {
+            const config = (client as any).config;
+            await client.changePin("new+pin");
+            expect(server.requestLog[server.requestLog.length - 1]).toContain("HKEND");
+            expect(server.requestLog[server.requestLog.length - 1]).toContain("new?+pin");
+            await expect(client.accounts()).resolves.not.toHaveLength(0);
+            // The object passed by the caller must stay untouched
+            expect(config.pin).toBe("12345");
+        });
+
+        it("changePin() updates the PIN of an existing dialog", async () => {
+            const dialog = client.createDialog();
+            await dialog.sync();
+            await dialog.init();
+            await client.changePin("newpin99", dialog);
+            expect(dialog.pin).toBe("newpin99");
+            await expect(dialog.end()).resolves.not.toThrow();
+        });
+
+        it("changePin() keeps the old PIN if the bank rejects the change", async () => {
+            const dialog = client.createDialog();
+            await dialog.sync();
+            await dialog.init();
+            jest.spyOn(server as any, "handlePinChange").mockImplementationOnce(() => {
+                throw new Error("rejected");
+            });
+            await expect(client.changePin("newpin99", dialog)).rejects.toThrow();
+            expect(dialog.pin).toBe("12345");
+            await expect(client.accounts()).resolves.not.toHaveLength(0);
+        });
+
+        async function changePinExpectingTan(): Promise<TanRequiredError> {
+            server.requireTanForPinChange = true;
+            const error = await client.changePin("newpin99").catch((e) => e);
+            expect(error).toBeInstanceOf(TanRequiredError);
+            // Not authorized yet, the old PIN is still valid
+            await expect(client.accounts()).resolves.not.toHaveLength(0);
+            return error;
+        }
+
+        it("completeChangePin() authorizes the change and switches to the new PIN", async () => {
+            const error = await changePinExpectingTan();
+            await client.completeChangePin(error.dialog, error.transactionReference, TEST_TAN, "newpin99");
+            expect((client as any).config.pin).toBe("newpin99");
+            await expect(client.accounts()).resolves.not.toHaveLength(0);
+        });
+
+        it("completeChangePin() keeps the old PIN if the TAN is wrong", async () => {
+            const error = await changePinExpectingTan();
+            await expect(
+                client.completeChangePin(error.dialog, error.transactionReference, "000000", "newpin99"),
+            ).rejects.toThrow();
+            await expect(client.accounts()).resolves.not.toHaveLength(0);
+        });
+
+        it("handleDecoupledTanChallenge() switches to the new PIN only after confirmation", async () => {
+            const error = await changePinExpectingTan();
+            error.decoupledTanState = DecoupledTanState.INITIATED;
+            const poll = jest.spyOn(error.dialog, "handleDecoupledTan");
+
+            poll.mockRejectedValueOnce(new Error("timeout"));
+            await expect(client.handleDecoupledTanChallenge(error)).rejects.toThrow("timeout");
+            expect((client as any).config.pin).toBe("12345");
+
+            poll.mockResolvedValueOnce({} as any);
+            await client.handleDecoupledTanChallenge(error);
+            expect((client as any).config.pin).toBe("newpin99");
+            expect(error.dialog.pin).toBe("newpin99");
         });
     });
 

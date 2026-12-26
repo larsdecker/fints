@@ -18,6 +18,12 @@ describe("HKPAE (PIN Change Request Segment)", () => {
         expect(parts[2]).toBe("99999");
     });
 
+    it("escapes control characters in the new PIN", () => {
+        const segment = new HKPAE({ segNo: 3, version: 3, newPin: "a+b:c'd?e@f" });
+        const escaped = "a?+b?:c?'d??e?@f";
+        expect(segment.toString()).toBe(`HKPAE:3:3+${escaped}+${escaped}'`);
+    });
+
     it("defaults to version 3", () => {
         const segment = new HKPAE({ segNo: 5, version: 3, newPin: "abc" });
         expect(segment.version).toBe(3);

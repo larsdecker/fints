@@ -165,6 +165,11 @@ export class Dialog extends DialogConfig {
 
     public hiupd: HIUPD[];
 
+    /**
+     * A new PIN which was submitted to the bank but still awaits authorization by TAN.
+     */
+    public pendingPin?: string;
+
     public connection: Connection;
 
     /**

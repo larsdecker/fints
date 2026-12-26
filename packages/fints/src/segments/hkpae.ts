@@ -1,3 +1,4 @@
+import { Format } from "../format";
 import { SegmentClass } from "./segment";
 
 export class HKPAEProps {
@@ -22,7 +23,7 @@ export class HKPAE extends SegmentClass(HKPAEProps) {
     }
 
     protected serialize() {
-        const { newPin } = this;
+        const newPin = Format.stringEscaped(this.newPin);
         return [newPin, newPin];
     }
 

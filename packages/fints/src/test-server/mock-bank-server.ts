@@ -22,12 +22,14 @@ import { Connection } from "../types";
 import { Request } from "../request";
 import { Response } from "../response";
 import { HEADER_LENGTH } from "../constants";
+import { HKPAE, HKTAN } from "../segments";
 import {
     TEST_BANK_V3,
     TEST_USERS_V3,
     TEST_TAN_METHODS_V3,
     TEST_ACCOUNTS_V3,
     TEST_TASK_ID,
+    TEST_TAN,
     buildTestMT940,
     buildTestMT535,
     buildTestPain001ForStandingOrder,
@@ -64,6 +66,12 @@ export class MockBankServerV3 implements Connection {
     private nextDialogId = 1000;
     /** Counter for generating system IDs. */
     private nextSystemId = 1;
+    /** PINs changed via HKPAE, keyed by user ID. Take precedence over the PINs in the test data. */
+    private changedPins = new Map<string, string>();
+    /** New PINs awaiting a TAN, keyed by transaction reference. */
+    private pendingPinChanges = new Map<string, string>();
+    /** Whether a PIN change has to be authorized with a TAN. */
+    public requireTanForPinChange = false;
     /** All received request strings (for test assertions). */
     public requestLog: string[] = [];
     /** All sent response strings (for test assertions). */
@@ -82,6 +90,9 @@ export class MockBankServerV3 implements Connection {
      */
     public reset(): void {
         this.dialogs.clear();
+        this.changedPins.clear();
+        this.pendingPinChanges.clear();
+        this.requireTanForPinChange = false;
         this.requestLog = [];
         this.responseLog = [];
         this.nextDialogId = 1000;
@@ -136,6 +147,7 @@ export class MockBankServerV3 implements Connection {
         }
 
         if (segmentTypes.includes("HKEND")) {
+            if (authError) return authError;
             return this.handleDialogEnd(dialogId, msgNo);
         }
 
@@ -183,8 +195,14 @@ export class MockBankServerV3 implements Connection {
         }
 
         if (segmentTypes.includes("HKPAE")) {
-            const hkpae = request.segments.find((s) => s.type === "HKPAE");
-            return this.handlePinChange(userId, dialogId, msgNo, hkpae);
+            const hkpae = request.segments.find((s) => s.type === "HKPAE") as HKPAE;
+            if (authError) return authError;
+            return this.handlePinChange(userId, dialogId, msgNo, hkpae.newPin);
+        }
+
+        if (segmentTypes.length === 1 && segmentTypes[0] === "HKTAN") {
+            if (authError) return authError;
+            return this.handleTanSubmission(userId, dialogId, msgNo, request);
         }
 
         return this.buildErrorResponse(dialogId, msgNo, "9010", "Unbekannter Geschäftsvorfall");
@@ -556,10 +574,32 @@ export class MockBankServerV3 implements Connection {
         return this.wrapResponse(dialogId, msgNo, innerSegments);
     }
 
-    private handlePinChange(userId: string, dialogId: string, msgNo: number, _segment: any): string {
-        // In a real server the new PIN would be extracted from the HKPAE segment
-        // and the user's credentials would be updated. Here we simply accept the
-        // request and confirm success.
+    private handlePinChange(userId: string, dialogId: string, msgNo: number, newPin: string): string {
+        if (this.requireTanForPinChange) {
+            const reference = `PIN-${dialogId}`;
+            this.pendingPinChanges.set(reference, newPin);
+            return this.wrapResponse(dialogId, msgNo, [
+                this.buildSegment("HIRMG", 3, 2, [`0010::Nachricht entgegengenommen`]),
+                this.buildSegment("HIRMS", 4, 2, [`0030::Auftrag empfangen - TAN erforderlich`]),
+                this.buildSegment("HITAN", 5, 7, [`4`, ``, reference, `Bitte TAN eingeben`]),
+            ]);
+        }
+        return this.confirmPinChange(userId, dialogId, msgNo, newPin);
+    }
+
+    private handleTanSubmission(userId: string, dialogId: string, msgNo: number, request: Request): string {
+        const hktan = request.segments.find((s) => s.type === "HKTAN") as HKTAN;
+        const newPin = this.pendingPinChanges.get(hktan.aref);
+        if (newPin === undefined || request.tan !== TEST_TAN) {
+            return this.buildErrorResponse(dialogId, msgNo, "9941", "TAN ungueltig");
+        }
+        this.pendingPinChanges.delete(hktan.aref);
+        return this.confirmPinChange(userId, dialogId, msgNo, newPin);
+    }
+
+    private confirmPinChange(userId: string, dialogId: string, msgNo: number, newPin: string): string {
+        // Effective immediately: every following request has to use the new PIN.
+        this.changedPins.set(userId, newPin);
         const innerSegments = [
             this.buildSegment("HNSHK", 2, 4, [
                 `PIN:1`,
@@ -591,7 +631,7 @@ export class MockBankServerV3 implements Connection {
         if (!user) {
             return this.buildErrorResponse("0", 1, "9931", "Zugang gesperrt - Benutzer unbekannt");
         }
-        if (pin !== user.pin) {
+        if (pin !== (this.changedPins.get(userId) ?? user.pin)) {
             return this.buildErrorResponse("0", 1, "9340", "PIN ungueltig");
         }
         return null;

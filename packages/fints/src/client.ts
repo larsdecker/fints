@@ -68,6 +68,18 @@ export abstract class Client {
     protected abstract createRequest(dialog: Dialog, segments: Segment<any>[], tan?: string): Request;
 
     /**
+     * Use a new PIN for all further requests after the bank confirmed a PIN change.
+     * Clients which keep their own copy of the PIN need to override this method and update it.
+     *
+     * @param dialog The dialog in which the PIN was changed.
+     * @param newPin The PIN which is valid from now on.
+     */
+    protected applyNewPin(dialog: Dialog, newPin: string): void {
+        dialog.pin = newPin;
+        dialog.pendingPin = undefined;
+    }
+
+    /**
      * Retrieve the capabilities of the bank by performing a synchronisation request.
      *
      * The capabilities are derived from the parameter segments the bank advertises during
@@ -638,6 +650,10 @@ export abstract class Client {
      * standard HNSHA authentication mechanism (i.e. the `pin` field of the client
      * configuration).
      *
+     * Once the bank confirmed the change, this client uses the new PIN for all further
+     * requests. If the bank requires a TAN, a {@link TanRequiredError} is thrown and the old
+     * PIN stays in use until {@link completeChangePin} succeeded.
+     *
      * @param newPin The new PIN to set.
      * @param existingDialog Optionally reuse an already authenticated dialog instance.
      */
@@ -661,10 +677,51 @@ export abstract class Client {
                 }),
             );
         }
-        await dialog.send(this.createRequest(dialog, segments));
+        try {
+            await dialog.send(this.createRequest(dialog, segments));
+        } catch (error) {
+            if (error instanceof TanRequiredError) {
+                dialog.pendingPin = newPin;
+            }
+            throw error;
+        }
+        // The bank may apply the change immediately, so even HKEND has to use the new PIN.
+        this.applyNewPin(dialog, newPin);
         if (shouldInitializeDialog) {
             await dialog.end();
         }
+    }
+
+    /**
+     * Complete a PIN change that was interrupted by a TAN challenge.
+     *
+     * @param savedDialog The dialog data returned with the {@link TanRequiredError}.
+     * @param transactionReference The transaction reference from the challenge message.
+     * @param tan The TAN to authorize the PIN change.
+     * @param newPin The new PIN as passed to {@link changePin}.
+     */
+    public async completeChangePin(
+        savedDialog: DialogConfig,
+        transactionReference: string,
+        tan: string,
+        newPin: string,
+    ): Promise<void> {
+        const dialog = this.createDialog(savedDialog);
+        dialog.msgNo = dialog.msgNo + 1;
+        const version = dialog.hktanVersion >= 7 ? 7 : dialog.hktanVersion;
+        const segments: Segment<any>[] = [
+            new HKTAN({
+                segNo: 3,
+                version,
+                process: "2",
+                segmentReference: "HKPAE",
+                aref: transactionReference,
+                medium: dialog.tanMethods[0]?.name,
+            }),
+        ];
+        await dialog.send(this.createRequest(dialog, segments, tan));
+        this.applyNewPin(dialog, newPin);
+        await dialog.end();
     }
 
     /**

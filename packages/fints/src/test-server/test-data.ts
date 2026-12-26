@@ -35,6 +35,11 @@ export const TEST_USERS_V3: Record<string, { pin: string; name: string; systemId
 };
 
 /**
+ * The only TAN accepted by the mock server.
+ */
+export const TEST_TAN = "123456";
+
+/**
  * TAN methods offered by the mock server.
  * These follow the HITANS segment format.
  */

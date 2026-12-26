@@ -302,6 +302,24 @@ try {
 }
 ```
 
+## Changing the PIN
+
+```typescript
+import { TanRequiredError } from "fints-lib";
+
+try {
+    await client.changePin(newPin);
+} catch (error) {
+    if (!(error instanceof TanRequiredError)) {
+        throw error;
+    }
+    await client.completeChangePin(error.dialog, error.transactionReference, "123456", newPin);
+}
+```
+
+Once the bank confirmed the change, the client uses the new PIN for all further requests. The config object passed to
+the constructor is not modified, so remember to update the PIN wherever you store it.
+
 ## Submitting a direct debit
 
 ```typescript
