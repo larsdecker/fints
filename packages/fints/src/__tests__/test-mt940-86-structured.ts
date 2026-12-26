@@ -76,6 +76,31 @@ describe("parse86Structured", () => {
     });
 });
 
+describe("parse86Structured SEPA tags", () => {
+    test("keeps the first character of BIC+ values", () => {
+        const { reference } = parse86Structured("?00SEPA-UEBERWEISUNG?109310?20EREF+X1?21BIC+DEUTDEFFXXX");
+        expect(reference.bic).toBe("DEUTDEFFXXX");
+        expect(reference.endToEndRef).toBe("X1");
+    });
+
+    test("parses ABWE+ as diverging recipient instead of appending it to the previous field", () => {
+        const { reference } = parse86Structured(
+            "?00SEPA-UEBERWEISUNG?109310?20EREF+NOTPROVIDED?21SVWZ+Rechnung 4711?22ABWE+Max Muster?23mann?30DEUTDEFFXXX?31DE89370400440532013000?32Erika Mustermann", // tslint:disable-line
+        );
+        expect(reference.text).toBe("Rechnung 4711");
+        expect(reference.divergingRecipient).toBe("Max Mustermann");
+        expect(reference.divergingPrincipal).toBeUndefined();
+        expect(reference.raw).toBe("EREF+NOTPROVIDEDSVWZ+Rechnung 4711ABWE+Max Mustermann");
+    });
+
+    test("still parses ABWA+ as diverging principal", () => {
+        const { reference } = parse86Structured("?00SEPA-UEBERWEISUNG?20SVWZ+Rechnung 4711?21ABWA+Max Muster");
+        expect(reference.text).toBe("Rechnung 4711");
+        expect(reference.divergingPrincipal).toBe("Max Muster");
+        expect(reference.divergingRecipient).toBeUndefined();
+    });
+});
+
 describe("is86Structured", () => {
     testData.forEach(({ str }, index) => {
         test(`detectes test data set ${index} as valid`, () => {
