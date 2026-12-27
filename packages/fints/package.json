@@ -60,7 +60,6 @@
         "fetch-mock": "^12.6.0",
         "fints-institute-db": "^0.16.0",
         "jest": "^30.3.0",
-        "minimatch": "^10.2.5",
         "ts-jest": "^29.4.9",
         "typedoc": "^0.28.19",
         "typescript": "^5.9.3"
@@ -68,7 +67,7 @@
     "dependencies": {
         "bind-decorator": "^1.0.11",
         "date-fns": "^4.1.0",
-        "fast-xml-parser": "^5.7.1",
+        "fast-xml-parser": "^5.12.2",
         "iconv-lite": "^0.7.2",
         "invariant": "^2.2.4",
         "isomorphic-fetch": "^3.0.0",
