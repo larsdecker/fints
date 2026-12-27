@@ -25,6 +25,36 @@ export function decodeBase64(input: string): string {
 }
 
 /**
+ * Convert a XML document into the binary representation used inside of a fints message.
+ * SEPA documents are UTF-8 while the surrounding message is ISO-8859-1. Each character of the returned string
+ * represents a single byte, so its length equals the length in bytes.
+ *
+ * @param xml The XML document.
+ *
+ * @return The UTF-8 bytes as a binary string.
+ */
+export function encodeXml(xml: string): string {
+    return Buffer.from(xml, "utf8").toString("latin1");
+}
+
+/**
+ * Restore a XML document which was received as binary data inside of a fints message.
+ * Documents that are not valid UTF-8 are returned unchanged.
+ *
+ * @param data The binary string as extracted from the message.
+ *
+ * @return The decoded XML document.
+ */
+export function decodeXml(data: string): string {
+    const bytes = Buffer.from(data, "latin1");
+    if (bytes.toString("latin1") !== data) {
+        return data;
+    }
+    const decoded = bytes.toString("utf8");
+    return Buffer.from(decoded, "utf8").equals(bytes) ? decoded : data;
+}
+
+/**
  * Parse a full fints message into a set of segments containing a set of data groups containing a set of
  * data elements.
  * Can be parsed further by using segment classes.

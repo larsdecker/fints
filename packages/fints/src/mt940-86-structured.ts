@@ -97,7 +97,7 @@ export function assemblePaymentReference(references: Section[]): PaymentReferenc
             if (content.startsWith("IBAN+")) {
                 add("iban", content.substr(5));
             } else if (content.startsWith("BIC+")) {
-                add("bic", content.substr(5));
+                add("bic", content.substr(4));
             } else if (content.startsWith("EREF+")) {
                 add("endToEndRef", content.substr(5));
             } else if (content.startsWith("KREF+")) {
@@ -116,10 +116,12 @@ export function assemblePaymentReference(references: Section[]): PaymentReferenc
                 add("text", content.substr(5));
             } else if (content.startsWith("ABWA+")) {
                 add("divergingPrincipal", content.substr(5));
+            } else if (content.startsWith("ABWE+")) {
+                add("divergingRecipient", content.substr(5));
             } else if (content.startsWith("PURP+")) {
                 add("purpose", content.substr(5));
             } else if (content.startsWith("BREF+")) {
-                add("back", content.substr(5));
+                add("bank", content.substr(5));
             } else if (content.startsWith("RREF+")) {
                 add("back", content.substr(5));
             } else if (content.startsWith("DATUM ")) {

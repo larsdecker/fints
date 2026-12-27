@@ -290,6 +290,8 @@ export class Dialog extends DialogConfig {
 
         const response = await this.connection.send(request);
         this.dialogId = response.dialogId;
+        // The bank has consumed this message number, even if it reports an error or requires a TAN.
+        this.msgNo++;
         if (!response.success) {
             throw new ResponseError(response);
         }
@@ -344,7 +346,6 @@ export class Dialog extends DialogConfig {
 
             throw error;
         }
-        this.msgNo++;
         return response;
     }
 

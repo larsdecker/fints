@@ -1,3 +1,4 @@
+import { decodeXml } from "../utils";
 import { SegmentClass } from "./segment";
 import { StandingOrder } from "../types";
 import { Parse } from "../parse";
@@ -27,7 +28,7 @@ export class HICDB extends SegmentClass(HICDBProps) {
     protected deserialize(input: string[][]) {
         const [[], [], [sepaMessage], [], [nextOrder, timeUnit, interval, orderDay, lastOrder]] = input;
 
-        const parsed: unknown = Parse.xml(sepaMessage);
+        const parsed: unknown = Parse.xml(decodeXml(sepaMessage));
 
         if (!this.isDocument(parsed)) {
             throw new Error("Received sepa-message seems not to be a valid 'Document' object!");

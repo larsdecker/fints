@@ -129,6 +129,7 @@ tanMethodArgumentMap.set(6, [
     "supportedMediaNumber",
 ]);
 
+// "Verfahrensparameter Zwei-Schritt-Verfahren, Elementversion #7", FinTS 3.0 PIN/TAN (2020-07-10), chapter D.
 tanMethodArgumentMap.set(7, [
     "securityFunction",
     "tanProcess",
@@ -140,21 +141,17 @@ tanMethodArgumentMap.set(7, [
     "allowedFormat",
     "textReturnvalue",
     "maxLengthReturnvalue",
-    "numberOfSupportedLists",
     "multiple",
     "tanTimeDialogAssociation",
-    "tanDialogOptions",
-    "tanListNumberRequired",
     "cancellable",
     "smsChargeAccountRequired",
     "principalAccountRequired",
     "challengeClassRequired",
-    "challengeValueRequired",
     "challengeStructured",
     "initializationMode",
-    "supportedMediaNumber",
+    "descriptionRequired",
     "hhdUcRequired",
-    "activeTanMedia",
+    "supportedMediaNumber",
     "decoupledMaxStatusRequests",
     "decoupledWaitBeforeFirstStatusRequest",
     "decoupledWaitBetweenStatusRequests",
@@ -210,24 +207,25 @@ export class TanMethod {
         this.challengeClassRequired = Parse.bool(map.get("challengeClassRequired"));
         this.challengeValueRequired = Parse.bool(map.get("challengeValueRequired"));
         this.challengeStructured = Parse.bool(map.get("challengeStructured"));
+        // The decoupled parameters are left empty for all methods that are not decoupled.
         const decoupledAuto = map.get("decoupledAutoConfirmationAllowed");
-        if (typeof decoupledAuto !== "undefined") {
+        if (decoupledAuto) {
             this.decoupledAutoConfirmationAllowed = Parse.bool(decoupledAuto);
         }
         const decoupledManual = map.get("decoupledManualConfirmationAllowed");
-        if (typeof decoupledManual !== "undefined") {
+        if (decoupledManual) {
             this.decoupledManualConfirmationAllowed = Parse.bool(decoupledManual);
         }
         const decoupledMax = map.get("decoupledMaxStatusRequests");
-        if (typeof decoupledMax !== "undefined") {
+        if (decoupledMax) {
             this.decoupledMaxStatusRequests = Parse.num(decoupledMax);
         }
         const decoupledWaitFirst = map.get("decoupledWaitBeforeFirstStatusRequest");
-        if (typeof decoupledWaitFirst !== "undefined") {
+        if (decoupledWaitFirst) {
             this.decoupledWaitBeforeFirstStatusRequest = Parse.num(decoupledWaitFirst);
         }
         const decoupledWaitBetween = map.get("decoupledWaitBetweenStatusRequests");
-        if (typeof decoupledWaitBetween !== "undefined") {
+        if (decoupledWaitBetween) {
             this.decoupledWaitBetweenStatusRequests = Parse.num(decoupledWaitBetween);
         }
         this.descriptionRequired = map.get("descriptionRequired");

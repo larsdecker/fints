@@ -34,3 +34,34 @@ testSegment(
     ],
     "in",
 );
+
+describe("HISAL version 7", () => {
+    const iban = "DE02120300000000202051";
+
+    test("reads the international account", () => {
+        const segment = new HISAL(
+            `HISAL:5:7:3+${iban}:COBADEFFXXX:01234::280:12345678+Giro-Plus+EUR+C:2024,75:EUR:20190118+` +
+                "C:23,02:EUR:20190118+100,:EUR+2124,75:EUR'",
+        );
+        expect(segment.account).toEqual({ iban, bic: "COBADEFFXXX", accountNumber: "01234", subAccount: "", blz });
+        expect(segment.bookedBalance).toBe(bookedBalance);
+        expect(segment.availableBalance).toBe(availableBalance);
+    });
+
+    test("accepts an account with only an IBAN and omitted optional groups", () => {
+        const segment = new HISAL(`HISAL:5:7:3+${iban}+Giro-Plus+EUR+C:2024,75:EUR:20190118'`);
+        expect(segment.account.iban).toBe(iban);
+        expect(segment.bookedBalance).toBe(bookedBalance);
+        expect(segment.availableBalance).toBeUndefined();
+    });
+
+    test("accepts the national account format", () => {
+        const segment = new HISAL("HISAL:5:7:3+01234::280:12345678+Giro-Plus+EUR+C:2024,75:EUR:20190118'");
+        expect(segment.account).toEqual({ iban: null, bic: null, accountNumber, subAccount: "", blz });
+    });
+
+    test("accepts the international account format without an IBAN", () => {
+        const segment = new HISAL("HISAL:5:7:3+::01234::280:12345678+Giro-Plus+EUR+C:2024,75:EUR:20190118'");
+        expect(segment.account).toEqual({ iban: null, bic: null, accountNumber, subAccount: "", blz });
+    });
+});

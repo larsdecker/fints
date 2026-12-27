@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FinTS-Testserver</title>
+<style>
+:root { color-scheme: light dark; --bg:#f4f5f2; --card:#fff; --ink:#1d2421; --soft:#5d6863; --line:#d9ddd8; --acc:#0b6b57; --acc-ink:#fff; --bad:#b3261e; --warn:#8a5a00; --phone:#e6ece8; }
+@media (prefers-color-scheme: dark) { :root { --bg:#151917; --card:#1e2421; --ink:#e8ece9; --soft:#9eaaa4; --line:#353d39; --acc:#5cc9ae; --acc-ink:#08251d; --bad:#ff9a92; --warn:#e9b95a; --phone:#232c28; } }
+* { box-sizing:border-box }
+body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 system-ui,sans-serif }
+header { display:flex; flex-wrap:wrap; gap:6px 20px; align-items:center; padding:14px 20px; border-bottom:1px solid var(--line) }
+h1 { font-size:18px; margin:0 } h2 { font-size:15px; margin:0 0 10px }
+code { font:13px ui-monospace,Menlo,monospace; overflow-wrap:anywhere }
+header button { margin-left:auto }
+main { display:grid; grid-template-columns:minmax(230px,300px) minmax(260px,320px) minmax(0,1fr); gap:20px; padding:20px; align-items:start }
+@media (max-width:1000px) { main { grid-template-columns:1fr } }
+section { min-width:0 }
+button { font:inherit; padding:7px 13px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); cursor:pointer }
+button:focus-visible, summary:focus-visible { outline:2px solid var(--acc); outline-offset:2px }
+button.ok { background:var(--acc); color:var(--acc-ink); border-color:var(--acc) } button.no { color:var(--bad) }
+.scenario { display:block; width:100%; text-align:left; margin-bottom:6px }
+.scenario[aria-pressed=true] { border-color:var(--acc); box-shadow:inset 0 0 0 1px var(--acc) }
+.scenario small { display:none; color:var(--soft) } .scenario[aria-pressed=true] small { display:block; margin-top:3px }
+.phone { background:var(--phone); border:8px solid var(--ink); border-radius:30px; padding:20px 14px; min-height:430px }
+@media (prefers-color-scheme: dark) { .phone { border-color:#485049 } }
+.push { background:var(--card); border-radius:14px; padding:12px; margin-bottom:10px }
+.push p { margin:4px 0 8px; overflow-wrap:anywhere } .push small, .muted { color:var(--soft) }
+.push img { width:130px; image-rendering:pixelated; border-radius:6px; display:block; margin-bottom:8px }
+.tan { font:600 24px ui-monospace,Menlo,monospace; letter-spacing:3px }
+.actions { display:flex; gap:8px }
+.old { opacity:.65 }
+table { width:100%; border-collapse:collapse; margin-bottom:22px } td { padding:6px 4px; border-bottom:1px solid var(--line) } td:last-child { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums }
+details { background:var(--card); border:1px solid var(--line); border-radius:8px; margin-bottom:6px; padding:8px 12px }
+summary { cursor:pointer; overflow-wrap:anywhere }
+pre { font:12px/1.5 ui-monospace,Menlo,monospace; white-space:pre-wrap; overflow-wrap:anywhere; max-height:320px; overflow:auto; margin:6px 0 }
+.err { color:var(--bad) } .hint { color:var(--warn); margin:4px 0 }
+</style>
+</head>
+<body>
+<header><h1>FinTS-Testserver</h1><span class="muted" id="bank"></span><code id="url"></code><button id="reset">Zurücksetzen</button></header>
+<p id="offline" class="err" role="alert" hidden style="padding:0 20px">Der Testserver antwortet nicht.</p>
+<main>
+<section><h2>Szenario</h2><div id="scenarios"></div></section>
+<section><h2>Handy des Kunden</h2><div class="phone" id="phone" aria-live="polite"></div></section>
+<section><h2>Konten</h2><table><tbody id="accounts"></tbody></table><h2>Nachrichten</h2><div id="log"></div></section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+function el(tag, props = {}, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; }
+const STATUS = { approved: "Bestätigt", rejected: "Abgelehnt", expired: "Abgelaufen", done: "Erledigt" };
+let last = 0, seen = "", phoneKey = "";
+async function call(method, path) { const r = await fetch(path, { method }); if (!r.ok) throw new Error(await r.text()); return r.json(); }
+async function act(method, path) { try { await call(method, path); } catch (e) { console.error(e); } await refresh(); }
+
+function challenge(c) {
+  const box = el("div", { className: "push" + (c.status === "pending" ? "" : " old") },
+    el("small", { textContent: `${c.device} · ${c.method} · ${new Date(c.createdAt).toLocaleTimeString("de-DE")}` }), el("p", { textContent: c.text }));
+  if (c.status !== "pending") { box.append(el("small", { textContent: STATUS[c.status] })); return box; }
+  if (c.kind === "push") {
+    box.append(el("div", { className: "actions" },
+      el("button", { className: "ok", textContent: "Bestätigen", onclick: () => act("POST", `/api/challenges/${c.id}/approve`) }),
+      el("button", { className: "no", textContent: "Ablehnen", onclick: () => act("POST", `/api/challenges/${c.id}/reject`) })));
+  } else {
+    if (c.kind === "photo") box.append(el("img", { src: `/api/challenges/${c.id}/image.png`, alt: "photoTAN-Bild" }));
+    box.append(el("small", { textContent: "Deine TAN" }), el("div", { className: "tan", textContent: c.tan }));
+  }
+  return box;
+}
+
+function message(m) {
+  const bad = m.codes.some(c => c[0] === "9") || m.response.startsWith("(");
+  const d = el("details", {}, el("summary", {}, `${new Date(m.time).toLocaleTimeString("de-DE")}  ${m.segments.join(" ") || "unlesbar"} → `,
+    el("span", { className: bad ? "err" : "", textContent: m.codes.join(" ") || m.response }), el("small", { className: "muted", textContent: `  ${m.scenario}` })));
+  for (const h of m.hints) d.append(el("p", { className: "hint", textContent: "Hinweis: " + h }));
+  d.append(el("small", { textContent: "Anfrage" }), el("pre", { textContent: m.request }), el("small", { textContent: "Antwort" }), el("pre", { textContent: m.response }));
+  if (m.hints.length) d.firstChild.append(el("span", { className: "hint", textContent: "  Hinweis" }));
+  return d;
+}
+
+async function refresh() {
+  let s;
+  try { s = await call("GET", "/api/state"); } catch { $("offline").hidden = false; return; }
+  $("offline").hidden = true;
+  $("bank").textContent = `${s.bank.name}, BLZ ${s.bank.blz}`;
+  $("url").textContent = `${location.origin}/fints`;
+  const key = s.active + s.scenarios.length;
+  if (key !== seen) {
+    seen = key;
+    $("scenarios").replaceChildren(...s.scenarios.map(x => { const b = el("button", { className: "scenario", onclick: () => act("PUT", `/api/scenario/${x.id}`) }, x.title, el("small", { textContent: x.description })); b.setAttribute("aria-pressed", x.id === s.active); return b; }));
+  }
+  const pk = JSON.stringify(s.challenges.map(c => c.id + c.status));
+  if (pk !== phoneKey) {
+    phoneKey = pk;
+    $("phone").replaceChildren(...(s.challenges.length ? s.challenges.map(challenge) : [el("p", { className: "muted", textContent: "Noch keine Mitteilungen. Sobald dein Client eine Freigabe braucht, erscheint sie hier." })]));
+  }
+  $("accounts").replaceChildren(...s.accounts.map(a => el("tr", {}, el("td", {}, `${a.product} (${a.user})`, el("br"), el("code", { textContent: a.iban })),
+    el("td", { textContent: a.balance.toLocaleString("de-DE", { style: "currency", currency: a.currency }) }))));
+  if (s.locked.length) $("accounts").append(el("tr", {}, el("td", { className: "err", colSpan: 2, textContent: "PIN gesperrt: " + s.locked.join(", ") })));
+  if (s.lastLog > last) {
+    const from = last; last = s.lastLog;
+    try { for (const m of await call("GET", `/api/messages?after=${from}`)) $("log").prepend(message(m)); } catch { last = from; }
+  }
+}
+$("reset").onclick = async () => { $("log").replaceChildren(); await act("POST", "/api/reset"); };
+(async function loop() { await refresh(); setTimeout(loop, 700); })();
+</script>
+</body>
+</html>

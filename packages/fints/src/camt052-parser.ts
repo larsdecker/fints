@@ -71,7 +71,9 @@ export function parseCamt052(xml: string): Statement[] {
             if (!bal) return undefined;
             const { value, currency } = parseAmount(getVal(bal, "Amt"));
             const dateStr = getStr(bal, "Dt.Dt") || getStr(bal, "Dt.DtTm");
-            return { date: parseDate(dateStr), currency, value };
+            // The amount itself is unsigned, `CdtDbtInd` is the only indicator for a debit balance.
+            const isCredit = (getStr(bal, "CdtDbtInd") || "").trim().toUpperCase() !== "DBIT";
+            return { isCredit, date: parseDate(dateStr), currency, value };
         };
 
         const entries: Record<string, unknown>[] = ensureArray(rpt.Ntry as Record<string, unknown>[]);

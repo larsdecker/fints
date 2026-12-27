@@ -52,6 +52,10 @@ export interface PaymentReference {
      */
     divergingPrincipal?: string;
     /**
+     * Specified if the recipient of the transaction was diverging (ABWE+).
+     */
+    divergingRecipient?: string;
+    /**
      * Bank identification reference (BREF+).
      */
     bank?: string;
