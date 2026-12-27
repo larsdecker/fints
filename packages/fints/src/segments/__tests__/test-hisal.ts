@@ -65,3 +65,27 @@ describe("HISAL version 7", () => {
         expect(segment.account).toEqual({ iban: null, bic: null, accountNumber, subAccount: "", blz });
     });
 });
+
+describe("HISAL debit mark", () => {
+    const parse = (booked: string, pending: string) =>
+        new HISAL(
+            `HISAL:5:6:3+01234::280:12345678+Giro-Plus+EUR+${booked}:EUR:20190118+${pending}:EUR:20190118+100,:EUR'`,
+        );
+
+    test("reports debit balances as negative", () => {
+        const segment = parse("D:2024,75", "D:23,02");
+        expect(segment.bookedBalance).toBe(-2024.75);
+        expect(segment.pendingBalance).toBe(-23.02);
+        expect(segment.creditLimit).toBe(100);
+    });
+
+    test("evaluates the mark of each balance separately", () => {
+        const segment = parse("D:2024,75", "C:23,02");
+        expect(segment.bookedBalance).toBe(-2024.75);
+        expect(segment.pendingBalance).toBe(23.02);
+    });
+
+    test("does not report a negative zero", () => {
+        expect(parse("D:0,", "C:0,").bookedBalance).toBe(0);
+    });
+});

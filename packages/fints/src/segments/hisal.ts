@@ -14,6 +14,14 @@ export class HISALProps {
 }
 
 /**
+ * The amount itself is unsigned, the debit/credit mark ("D" or "C") is the only indicator for a debit balance.
+ */
+function signedAmount(mark: string, amount: string): number {
+    const value = Parse.num(amount);
+    return mark === "D" && value ? -value : value;
+}
+
+/**
  * HISAL (Saldenrückmeldung)
  * Section C.2.1.2.2
  */
@@ -29,9 +37,9 @@ export class HISAL extends SegmentClass(HISALProps) {
             account,
             [productName],
             [currency],
-            [_cb, booked],
+            [bookedMark, booked],
             // Everything below is optional, banks may omit trailing groups.
-            [_cp, pending] = [],
+            [pendingMark, pending] = [],
             [dispo] = [],
             [available] = [],
         ] = input;
@@ -47,8 +55,8 @@ export class HISAL extends SegmentClass(HISALProps) {
         }
         this.productName = productName;
         this.currency = currency;
-        this.bookedBalance = Parse.num(booked);
-        this.pendingBalance = Parse.num(pending);
+        this.bookedBalance = signedAmount(bookedMark, booked);
+        this.pendingBalance = signedAmount(pendingMark, pending);
         this.creditLimit = Parse.num(dispo);
         this.availableBalance = Parse.num(available);
     }
