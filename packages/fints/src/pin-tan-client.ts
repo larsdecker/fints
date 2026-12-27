@@ -83,6 +83,12 @@ export class PinTanClient extends Client {
         return new Request({ blz, name, pin, systemId, dialogId, msgNo, segments, tanMethods, tan });
     }
 
+    protected applyNewPin(dialog: Dialog, newPin: string): void {
+        super.applyNewPin(dialog, newPin);
+        // Copy instead of mutating, as the config object belongs to the caller.
+        this.config = { ...this.config, pin: newPin };
+    }
+
     /**
      * Handle a decoupled TAN challenge with automatic polling
      *
@@ -130,6 +136,15 @@ export class PinTanClient extends Client {
             );
         }
 
-        return error.dialog.handleDecoupledTan(error.transactionReference, error.challengeText, statusCallback);
+        const { dialog } = error;
+        const response = await dialog.handleDecoupledTan(
+            error.transactionReference,
+            error.challengeText,
+            statusCallback,
+        );
+        if (dialog.pendingPin !== undefined) {
+            this.applyNewPin(dialog, dialog.pendingPin);
+        }
+        return response;
     }
 }
