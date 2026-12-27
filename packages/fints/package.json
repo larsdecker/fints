@@ -1,6 +1,6 @@
 {
     "name": "fints-lib",
-    "version": "0.12.0",
+    "version": "0.13.0",
     "description": "FinTS client library with psd2 support",
     "keywords": [
         "fints",
@@ -75,6 +75,7 @@
         "invariant": "^2.2.4",
         "isomorphic-fetch": "^3.0.0",
         "mt940-js": "^1.0.0",
+        "tslib": "^2.4.0",
         "winston": "^3.19.0"
     }
 }
