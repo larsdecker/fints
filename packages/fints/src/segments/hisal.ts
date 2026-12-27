@@ -14,10 +14,17 @@ export class HISALProps {
 }
 
 /**
+ * An omitted or empty amount is unknown and must not be mistaken for zero.
+ */
+function optionalAmount(amount: string): number {
+    return amount ? Parse.num(amount) : undefined;
+}
+
+/**
  * The amount itself is unsigned, the debit/credit mark ("D" or "C") is the only indicator for a debit balance.
  */
 function signedAmount(mark: string, amount: string): number {
-    const value = Parse.num(amount);
+    const value = optionalAmount(amount);
     return mark === "D" && value ? -value : value;
 }
 
@@ -35,10 +42,10 @@ export class HISAL extends SegmentClass(HISALProps) {
     protected deserialize(input: string[][]) {
         const [
             account,
-            [productName],
-            [currency],
-            [bookedMark, booked],
-            // Everything below is optional, banks may omit trailing groups.
+            // Banks may omit trailing groups, some even the mandatory booked balance.
+            [productName] = [],
+            [currency] = [],
+            [bookedMark, booked] = [],
             [pendingMark, pending] = [],
             [dispo] = [],
             [available] = [],
@@ -57,7 +64,7 @@ export class HISAL extends SegmentClass(HISALProps) {
         this.currency = currency;
         this.bookedBalance = signedAmount(bookedMark, booked);
         this.pendingBalance = signedAmount(pendingMark, pending);
-        this.creditLimit = Parse.num(dispo);
-        this.availableBalance = Parse.num(available);
+        this.creditLimit = optionalAmount(dispo);
+        this.availableBalance = optionalAmount(available);
     }
 }

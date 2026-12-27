@@ -360,6 +360,7 @@ export interface Balance {
     currency: string;
     /**
      * Balance which is already booked of this account. Negative if the account is overdrawn.
+     * `undefined` if the bank did not report it.
      */
     bookedBalance: number;
     /**
