@@ -15,6 +15,7 @@ import {
     HIBPA,
     HIDSES,
     HITABS,
+    HIVPPS,
     HIUPA,
     HICCSS,
     HICSES,
@@ -69,6 +70,19 @@ export class DialogConfig {
      * The name of the TAN medium to use, e.g. the name of the registered mobile phone.
      */
     public tanMedium?: string;
+}
+
+/**
+ * A transfer which awaits the confirmation of the payee.
+ */
+export interface PendingTransfer {
+    orderType: "HKCCS" | "HKCSE";
+    account: SEPAAccount;
+    vopId: string;
+    /**
+     * Whether the bank kept the order, so that it only needs to be confirmed but not sent again.
+     */
+    isHeld: boolean;
 }
 
 /**
@@ -220,6 +234,23 @@ export class Dialog extends DialogConfig {
      */
     public pendingStatements?: PendingStatements;
 
+    /**
+     * The transfer which awaits the confirmation of the payee.
+     */
+    public pendingTransfer?: PendingTransfer;
+
+    /**
+     * Identifies the check of the payee which needs to be confirmed together with the TAN.
+     */
+    public vopIdForTan?: string;
+
+    /**
+     * Parameters for checking the payee's name (Verification of Payee).
+     */
+    public vopOrders: string[] = [];
+    public vopReportFormats: string[] = [];
+    public vopNoticeStructured = false;
+
     public connection: Connection;
 
     /**
@@ -332,6 +363,10 @@ export class Dialog extends DialogConfig {
             response.allowedTanMethodIds ?? this.tanMethods.map((method) => method.securityFunction),
         );
         this.painFormats = response.painFormats;
+        const hivpps = response.findSegments(HIVPPS).find((segment) => segment.version === 1);
+        this.vopOrders = hivpps?.orders ?? [];
+        this.vopReportFormats = hivpps?.reportFormats ?? [];
+        this.vopNoticeStructured = hivpps?.noticeStructured ?? false;
         const hikazs = response.findSegment(HIKAZS);
         this.hikazsMinSignatures = hikazs?.minSignatures ?? 0;
         const hisals = response.findSegment(HISALS);
@@ -383,7 +418,9 @@ export class Dialog extends DialogConfig {
         const copy: BankSession = JSON.parse(JSON.stringify(session));
         Object.assign(this, copy.parameters);
         this.systemId = copy.systemId;
-        this.bpdVersion = copy.bpdVersion;
+        // Sessions stored by an older version lack parameters, let the bank send all of them again.
+        const isComplete = !!copy.parameters.vopOrders;
+        this.bpdVersion = isComplete ? copy.bpdVersion : 0;
         this.updVersion = copy.updVersion;
         this.bankTanMethods = copy.bankTanMethods;
         this.tanMethods = this.preferSelectedTanMethod(
@@ -473,6 +510,18 @@ export class Dialog extends DialogConfig {
      * @return The response received from the server.
      */
     public async send(request: Request): Promise<Response> {
+        const response = await this.exchange(request);
+        const challenge = this.getTanChallenge(request, response);
+        if (challenge) {
+            throw challenge;
+        }
+        return response;
+    }
+
+    /**
+     * Send a request like `send()`, but leave it to the caller to evaluate whether the bank requires a TAN.
+     */
+    public async exchange(request: Request): Promise<Response> {
         request.msgNo = this.msgNo;
         request.dialogId = this.dialogId;
         request.tanMethods = this.tanMethods;
@@ -488,6 +537,15 @@ export class Dialog extends DialogConfig {
         if (response instanceof Response) {
             this.updateParameters(response);
         }
+        return response;
+    }
+
+    /**
+     * Evaluate whether the bank requires a TAN.
+     *
+     * @param isExpected Whether to also accept a challenge which is not announced by a return code.
+     */
+    public getTanChallenge(request: Request, response: Response, isExpected = false): TanRequiredError | undefined {
         const returnValues = response.returnValues();
         const hasTanRequiredCode = returnValues.has("0030");
         let hitan: HITAN | undefined;
@@ -497,9 +555,17 @@ export class Dialog extends DialogConfig {
         } else if (returnValues.has("3955")) {
             hitan = response.findSegment(HITAN);
             tanRequiredCode = hitan ? "3955" : undefined;
+        } else if (isExpected && !returnValues.has("3076")) {
+            hitan = response.findSegment(HITAN);
+            const hasReference = !!hitan?.transactionReference && hitan.transactionReference !== "noref";
+            const isDecoupledMethod = this.tanMethods[0]?.decoupledMaxStatusRequests !== undefined;
+            tanRequiredCode = hasReference ? (isDecoupledMethod ? "3955" : "0030") : undefined;
         }
         if (tanRequiredCode) {
             hitan = hitan ?? response.findSegment(HITAN);
+            if (!hitan) {
+                throw new Error("The bank requires a TAN but did not send a challenge.");
+            }
             const returnValue = returnValues.get(tanRequiredCode);
 
             // Determine which segment triggered the TAN requirement
@@ -512,7 +578,11 @@ export class Dialog extends DialogConfig {
             // These codes indicate a decoupled TAN flow where the user must approve the
             // transaction in a separate app or device. "3955" can either accompany "0030"
             // or be the primary TAN-required return code itself when returned with HITAN.
-            const isDecoupled = returnValues.has("3956") || returnValues.has("3076") || returnValues.has("3955");
+            const isDecoupled =
+                tanRequiredCode === "3955" ||
+                returnValues.has("3956") ||
+                returnValues.has("3076") ||
+                returnValues.has("3955");
             const fallbackMessage =
                 tanRequiredCode === "3955"
                     ? "TAN required: Security approval via alternate channel (3955)"
@@ -537,9 +607,9 @@ export class Dialog extends DialogConfig {
                 error.decoupledTanState = DecoupledTanState.INITIATED;
             }
 
-            throw error;
+            return error;
         }
-        return response;
+        return undefined;
     }
 
     /**

@@ -1,3 +1,4 @@
+import { VopResult } from "./vop";
 import { Statement as MT940Statement, Transaction as MT940Transaction } from "mt940-js";
 import { Request } from "./request";
 import { Response } from "./response";
@@ -285,6 +286,17 @@ export interface CreditTransferRequest {
 
 export interface CreditTransferSubmission {
     taskId?: string;
+    /**
+     * - `executed`: The bank confirmed the execution.
+     * - `received`: The bank accepted the transfer without confirming the execution yet.
+     *
+     * `undefined` as long as the transfer awaits a confirmation or TAN.
+     */
+    status?: "executed" | "received";
+    /**
+     * The result of the comparison of the payee's name with the IBAN, if the bank performed one.
+     */
+    vopResult?: VopResult;
     messageId: string;
     paymentInformationId: string;
     endToEndId: string;

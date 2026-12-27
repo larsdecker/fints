@@ -43,6 +43,9 @@ func init() {
 		"HKCCS": {title: "Überweisung", versions: []int{1}, supported: []int{1}, check: checkTransfer, run: runTransfer},
 		"HKDSE": {title: "Lastschrift", versions: []int{1}, supported: []int{1}, params: "2:30:2:30", check: checkDebit, run: runDebit},
 		"HKTAB": {title: "TAN-Medien", versions: []int{4, 5}, supported: []int{4, 5}, check: checkNothing, run: runTanMedia},
+		// Beide werden in vop.go bearbeitet, nicht als eigenständiger Auftrag.
+		"HKVPP": {title: "Namensabgleich", versions: []int{1}, supported: []int{1}, params: vopParams},
+		"HKVPA": {title: "Ausführung nach Namensabgleich", versions: []int{1}, supported: []int{1}},
 	}
 }
 

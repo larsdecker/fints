@@ -1,5 +1,6 @@
 import { Dialog } from "../dialog";
 import { DirectDebitSubmission, CreditTransferSubmission } from "../types";
+import { VopResult } from "../vop";
 import { DecoupledTanState } from "../decoupled-tan/types";
 
 /**
@@ -19,6 +20,10 @@ export class TanRequiredError extends Error {
     public dialog: Dialog;
     public directDebitSubmission?: DirectDebitSubmission;
     public creditTransferSubmission?: CreditTransferSubmission;
+    /**
+     * The result of the check of the payee's name. Show it to the user together with the challenge.
+     */
+    public vopResult?: VopResult;
     /**
      * Current step in the TAN process flow
      */

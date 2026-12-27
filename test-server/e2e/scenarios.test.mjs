@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
-const { PinTanClient, TanRequiredError } = require("../../packages/fints/dist");
+const { PinTanClient, TanRequiredError, VopConfirmationRequiredError } = require("../../packages/fints/dist");
 
 let server, base;
 before(async () => {
@@ -334,4 +334,77 @@ test("TAN-Medien und TAN-Verfahren lassen sich ohne Freigabe abfragen", async ()
     const [push] = await c.tanMedia();
     assert.deepEqual([push.name, push.mediumClass, push.isActive], ["Handy von Max", "B", true]);
     assert.equal(push.securityFunction, c.session.allowedTanMethodIds[0]);
+});
+
+async function vopTransfer(scenario, name) {
+    const c = client(scenario);
+    const [giro] = await c.accounts();
+    const requests = record(c);
+    const promise = c.creditTransfer(giro, { ...transfer, creditor: { name, iban: await erikaIban() } });
+    return { c, requests, promise };
+}
+async function vopError(promise) {
+    try {
+        await promise;
+    } catch (e) {
+        assert.ok(e instanceof VopConfirmationRequiredError, `VopConfirmationRequiredError erwartet, war: ${e}`);
+        return e;
+    }
+    assert.fail("VopConfirmationRequiredError erwartet");
+}
+
+for (const scenario of ["namensabgleich", "namensabgleich-hkvpa"])
+    test(`${scenario}: bei passendem Namen genügt die TAN`, async () => {
+        const { c, promise } = await vopTransfer(scenario, "Erika Musterfrau");
+        const err = await tanError(promise);
+        assert.equal(err.vopResult.result, "match");
+        const { dialog, transactionReference, creditTransferSubmission } = err;
+        const done = await c.completeCreditTransfer(dialog, transactionReference, "123456", creditTransferSubmission);
+        assert.match(done.taskId, /^AUFTRAG-/);
+        assert.equal(done.status, "received"); // 0010, die Bank bestätigt die Ausführung nicht
+        assert.equal(await balanceOf("max"), 3469.67);
+    });
+
+test("namensabgleich: abweichender Name braucht eine Bestätigung und geht nur einmal raus", async () => {
+    const { c, promise } = await vopTransfer("namensabgleich", "Erik Musterfrau");
+    const { vopResult, dialog, creditTransferSubmission } = await vopError(promise);
+    assert.equal(vopResult.result, "closeMatch");
+    assert.equal(vopResult.suggestedName, "Erika Musterfrau");
+    assert.match(vopResult.notice, /haftet die Bank nicht/);
+    assert.equal(await balanceOf("max"), 3482.17);
+    const err = await tanError(c.confirmCreditTransfer(dialog, creditTransferSubmission));
+    await assert.rejects(c.confirmCreditTransfer(dialog, creditTransferSubmission), /no transfer awaiting/);
+    await c.completeCreditTransfer(err.dialog, err.transactionReference, "123456", err.creditTransferSubmission);
+    assert.equal(await balanceOf("max"), 3469.67);
+});
+
+test("namensabgleich: falscher Name und fremde IBAN", async () => {
+    const { promise } = await vopTransfer("namensabgleich", "ACME GmbH");
+    assert.equal((await vopError(promise)).vopResult.result, "noMatch");
+    const c = client("namensabgleich-hkvpa");
+    const [giro] = await c.accounts();
+    const creditor = { name: "ACME GmbH", iban: "DE02120300000000202051" };
+    const { vopResult } = await vopError(c.creditTransfer(giro, { ...transfer, creditor }));
+    assert.deepEqual([vopResult.result, vopResult.reason], ["notApplicable", "AB11"]);
+    assert.equal(await balanceOf("max"), 3482.17);
+});
+
+test("namensabgleich-push: fragt nach, reicht erneut ein und wartet auf die App", async () => {
+    const { c, requests, promise } = await vopTransfer("namensabgleich-push", "Erika Musterfrau");
+    const err = await tanError(promise);
+    assert.deepEqual(requests, ["HKIDN+HKVVB+HKTAN", "HKVPP+HKCCS+HKTAN", "HKVPP", "HKVPP", "HKVPA+HKCCS+HKTAN"]);
+    assert.equal(err.vopResult.result, "match");
+    await c.handleDecoupledTanChallenge(err);
+    assert.match(err.creditTransferSubmission.taskId, /^AUFTRAG-/);
+    assert.equal(err.creditTransferSubmission.status, "received");
+    assert.equal(await balanceOf("max"), 3469.67);
+});
+
+test("namensabgleich-ohne-tan: passender Name wird direkt ausgeführt", async () => {
+    const { requests, promise } = await vopTransfer("namensabgleich-ohne-tan", "Erika Musterfrau");
+    const done = await promise;
+    assert.equal(done.vopResult.result, "match");
+    assert.equal(done.status, "received");
+    assert.deepEqual(requests.slice(1), ["HKVPP+HKCCS+HKTAN", "HKVPA", "HKEND"]);
+    assert.equal(await balanceOf("max"), 3469.67);
 });

@@ -17,6 +17,7 @@ const REPEATABLE_SEGMENTS = [
     "HKWPD",
     "HKCDB",
     "HKTAB",
+    "HKVPP",
 ];
 
 /**

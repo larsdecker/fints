@@ -156,8 +156,23 @@ type Scenario struct {
 	// fints-lib liest daraus aber die taskId.
 	OmitHICCS bool `json:"omitHiccs,omitempty"`
 	// CheckExecutionDate lehnt HKCCS ab, wenn das Datum nicht 1999-01-01 ist.
-	CheckExecutionDate bool    `json:"checkExecutionDate,omitempty"`
-	Faults             []Fault `json:"faults,omitempty"`
+	CheckExecutionDate bool `json:"checkExecutionDate,omitempty"`
+	// Vop schaltet den Namensabgleich (HKVPP/HKVPA) für Überweisungen ein.
+	Vop    *Vop    `json:"vop,omitempty"`
+	Faults []Fault `json:"faults,omitempty"`
+}
+
+// Vop beschreibt den Namensabgleich. Verglichen wird mit den Namen der eigenen Kunden, für fremde
+// IBANs ist die Prüfung nicht möglich (RVNA).
+type Vop struct {
+	// Polls: so oft muss der Client nachfragen, bis das Ergebnis vorliegt (3040).
+	Polls int `json:"polls,omitempty"`
+	// Report liefert das Ergebnis als pain.002 statt in der Elementgruppe für Einzelaufträge.
+	Report bool `json:"report,omitempty"`
+	// ConfirmMatch verlangt HKVPA auch bei passendem Namen (kein 3091).
+	ConfirmMatch bool `json:"confirmMatch,omitempty"`
+	// Resubmit verlangt den Auftrag auch bei passendem Namen erneut (3945).
+	Resubmit bool `json:"resubmit,omitempty"`
 }
 
 func (s *Scenario) needsTan(what string) bool { return contains(s.TanFor, what) }

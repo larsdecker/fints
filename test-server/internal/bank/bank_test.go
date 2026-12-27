@@ -377,3 +377,57 @@ func TestParametersOnlyWhenOutdated(t *testing.T) {
 		}
 	}
 }
+
+func vopOrder(b *Bank, name, amount string) string {
+	from, to := b.accounts["max"][0].IBAN, b.accounts["erika"][0].IBAN
+	xml := `<Document><CstmrCdtTrfInitn><PmtInf><ReqdExctnDt>1999-01-01</ReqdExctnDt><DbtrAcct><Id><IBAN>` + from + `</IBAN></Id></DbtrAcct><CdtTrfTxInf><Amt><InstdAmt Ccy="EUR">` +
+		amount + `</InstdAmt></Amt><Cdtr><Nm>` + name + `</Nm></Cdtr><CdtrAcct><Id><IBAN>` + to + `</IBAN></Id></CdtrAcct></CdtTrfTxInf></PmtInf></CstmrCdtTrfInitn></Document>`
+	return "HKCCS:#:1+" + from + ":TESTDE00XXX+" + wire.T(pain001) + "+" + wire.B([]byte(xml))
+}
+
+func TestVop(t *testing.T) {
+	const tan = "HKTAN:#:7+4+HKCCS"
+	vpp := "HKVPP:#:1+" + wire.T(pain002)
+	start := func(scenario string) (*Bank, *kunde, int64) {
+		b, _ := newBank(t)
+		k := newKunde(t, b, scenario)
+		k.secFunc = "920"
+		k.init().want("3076")
+		return b, k, b.accounts["max"][0].balance
+	}
+	unchanged := func(b *Bank, before int64) {
+		t.Helper()
+		if got := b.accounts["max"][0].balance; got != before {
+			t.Fatalf("Saldo %d statt %d", got, before)
+		}
+	}
+
+	b, k, before := start("namensabgleich")
+	k.send(vopOrder(b, "Erika Musterfrau", "1"), tan).want("9076")
+	k.send(vpp, vopOrder(b, "Erika Musterfrau", "1"), tan).want("0025", "3091", "0030")
+	res := k.send(vpp, vopOrder(b, "Erik Musterfrau", "1"), tan).want("3090", "3945").find("HIVPP")
+	if res.Get(5, 4) != "RVMC" || res.Text(5, 2) != "Erika Musterfrau" {
+		t.Fatalf("HIVPP %v", res.Groups)
+	}
+	vpa := "HKVPA:#:1+" + wire.B([]byte(res.Get(0, 0)))
+	k.send("HKVPA:#:1+@1@X", vopOrder(b, "Erik Musterfrau", "1"), tan).want("9010")
+	k.send(vpa, vopOrder(b, "Erik Musterfrau", "2"), tan).want("9010")
+	ref := k.send(vpa, vopOrder(b, "Erik Musterfrau", "1"), tan).want("0030").find("HITAN").Get(2, 0)
+	k.send(vpa, vopOrder(b, "Erik Musterfrau", "1"), tan).want("9210")
+	unchanged(b, before)
+	k.tan = "123456"
+	k.send("HKTAN:#:7+2++++" + ref + "+N").want("3070")
+	unchanged(b, before-100)
+
+	b, k, before = start("namensabgleich-hkvpa")
+	a := k.send(vpp, vopOrder(b, "Erika Musterfrau", "1"), tan).want("0025", "0030")
+	if a.has("3091") {
+		t.Fatal("3091 nicht erwartet")
+	}
+	ref = a.find("HITAN").Get(2, 0)
+	k.tan = "123456"
+	k.send("HKTAN:#:7+2++++" + ref + "+N").want("9210")
+	unchanged(b, before)
+	k.send("HKVPA:#:1+"+wire.B([]byte(a.find("HIVPP").Get(0, 0))), "HKTAN:#:7+2++++"+ref+"+N").want("3070")
+	unchanged(b, before-100)
+}

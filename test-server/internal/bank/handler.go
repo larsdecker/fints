@@ -381,6 +381,9 @@ func (b *Bank) continueDialog(q *request, r *reply, d *dialog) {
 		b.confirm(q, r, d, tan)
 		return
 	}
+	if d.loggedIn && b.handleVop(q, r, d, tan) {
+		return
+	}
 	for _, seg := range q.segs {
 		if seg.Type == "HKTAN" {
 			continue
@@ -396,7 +399,7 @@ func (b *Bank) continueDialog(q *request, r *reply, d *dialog) {
 // submit nimmt einen Auftrag an und führt ihn aus oder fordert eine Freigabe.
 func (b *Bank) submit(q *request, r *reply, d *dialog, seg, tan *wire.Segment) {
 	op, ok := operations[seg.Type]
-	if !ok || contains(d.scenario.Disable, seg.Type) {
+	if !ok || isVop(seg.Type) || !d.scenario.offers(seg.Type) {
 		r.add(seg.No, "9010", "Verarbeitung nicht möglich: Geschäftsvorfall "+seg.Type+" wird nicht unterstützt")
 		return
 	}
@@ -465,6 +468,17 @@ func (b *Bank) confirm(q *request, r *reply, d *dialog, tan *wire.Segment) {
 	}
 	if (process == "S") != (c.Kind == KindPush) {
 		r.add(tan.No, "9210", "TAN-Prozess "+process+" passt nicht zum Verfahren "+c.Method)
+		return
+	}
+	if vpa := q.find("HKVPA"); c.vopID != "" && vpa != nil {
+		if vpa.Get(0, 0) != c.vopID {
+			r.add(vpa.No, "9010", "VOP-ID unbekannt")
+			return
+		}
+		c.vopID = ""
+	}
+	if c.vopID != "" {
+		r.add(tan.No, "9210", "Auftrag kann so nicht ausgeführt werden: HKVPA fehlt")
 		return
 	}
 	b.refresh(c)

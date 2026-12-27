@@ -37,7 +37,7 @@ func (b *Bank) bpd(d *dialog, ref int) []wire.Out {
 	s := d.scenario
 	var types []string
 	for typ := range operations {
-		if !contains(s.Disable, typ) {
+		if s.offers(typ) {
 			types = append(types, typ)
 		}
 	}
@@ -76,7 +76,7 @@ func (b *Bank) upd(d *dialog, ref int) []wire.Out {
 		groups := []string{b.ktv(l), l.IBAN, wire.T(u.Login), strconv.Itoa(l.Type), l.Currency, wire.T(u.Name), "", wire.T(l.Product), limit}
 		var types []string
 		for typ, op := range operations {
-			if typ != "HKTAB" && !contains(d.scenario.Disable, typ) && (op.depot == l.isDepot() || typ == "HKSPA") {
+			if typ != "HKTAB" && !isVop(typ) && !contains(d.scenario.Disable, typ) && (op.depot == l.isDepot() || typ == "HKSPA") {
 				types = append(types, typ)
 			}
 		}

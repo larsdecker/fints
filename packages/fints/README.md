@@ -303,7 +303,13 @@ const client = new PinTanClient({
 ## Submitting a credit transfer
 
 ```typescript
-import { PinTanClient, TanRequiredError, CreditTransferRequest } from "fints-lib";
+import {
+    PinTanClient,
+    CreditTransferRequest,
+    TanRequiredError,
+    TransferOutcomeUnknownError,
+    VopConfirmationRequiredError,
+} from "fints-lib";
 
 const transfer: CreditTransferRequest = {
     debtorName: "John Doe",
@@ -312,22 +318,62 @@ const transfer: CreditTransferRequest = {
     remittanceInformation: "Invoice 0815",
 };
 
-try {
-    const submission = await client.creditTransfer(account, transfer);
-    console.log(submission.taskId);
-} catch (error) {
-    if (error instanceof TanRequiredError) {
-        const submission = error.creditTransferSubmission!;
-        const completed = await client.completeCreditTransfer(
-            error.dialog,
-            error.transactionReference,
-            "123456",
-            submission,
-        );
-        console.log(completed.taskId);
+async function submit() {
+    try {
+        return await client.creditTransfer(account, transfer);
+    } catch (error) {
+        if (!(error instanceof VopConfirmationRequiredError)) {
+            throw error;
+        }
+        // The name does not match the IBAN. Show the result and the bank's notice before asking the user.
+        const { result, suggestedName, notice } = error.vopResult;
+        if (!(await askUser(result, suggestedName, notice))) {
+            await error.dialog.end();
+            return undefined; // not executed
+        }
+        return client.confirmCreditTransfer(error.dialog, error.creditTransferSubmission);
     }
 }
+
+try {
+    const submission = await submit();
+    console.log(submission?.status, submission?.taskId);
+} catch (error) {
+    if (!(error instanceof TanRequiredError)) {
+        throw error;
+    }
+    const completed = await client.completeCreditTransfer(
+        error.dialog,
+        error.transactionReference,
+        "123456",
+        error.creditTransferSubmission!,
+    );
+    console.log(completed.status, completed.taskId);
+}
 ```
+
+### Verification of Payee
+
+If the bank requires it, the payee's name is compared with the IBAN before the transfer is executed. This applies to
+`creditTransfer()` and `scheduledCreditTransfer()`:
+
+- **Match:** nothing to do. The result is available as `vopResult` of the submission or `TanRequiredError`.
+- **Close match, no match or check not possible:** a `VopConfirmationRequiredError` is thrown. Nothing is executed until
+  you call `confirmCreditTransfer()`. You have to show `notice` to the user before. If `isNoticeHtml` is set, it contains
+  simple HTML tags, so sanitize it before rendering.
+
+Some banks ask for the TAN although the name deviates and need no separate confirmation. The deviation is only reported
+as `vopResult` of the `TanRequiredError` then, so always show it together with the challenge.
+
+### Was the transfer executed?
+
+| Outcome                              | Meaning                                                                        |
+| ------------------------------------ | ------------------------------------------------------------------------------ |
+| Submission with `status: "executed"` | The bank confirmed the execution.                                              |
+| Submission with `status: "received"` | The bank accepted the transfer without confirming the execution yet.           |
+| `ResponseError`                      | The bank rejected the request, the transfer was not executed.                  |
+| `TransferOutcomeUnknownError`        | Unknown, e.g. the connection was interrupted. Check the statements first.      |
+| `DecoupledTanError`                  | The approval was not observed. It may still be given, so check the statements. |
 
 ## Changing the PIN
 

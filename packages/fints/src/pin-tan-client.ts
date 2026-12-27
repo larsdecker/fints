@@ -3,6 +3,7 @@ import { Dialog, DialogConfig } from "./dialog";
 import { Request } from "./request";
 import { HttpConnection, ConnectionConfig } from "./http-connection";
 import { Segment } from "./segments";
+import { HITAN } from "./segments/hitan";
 import { Connection } from "./types";
 import { PRODUCT_NAME } from "./constants";
 import { DecoupledTanConfig, DecoupledTanStatusCallback } from "./decoupled-tan";
@@ -192,6 +193,11 @@ export class PinTanClient extends Client {
         );
         if (dialog.pendingPin !== undefined) {
             this.applyNewPin(dialog, dialog.pendingPin);
+        }
+        if (error.creditTransferSubmission) {
+            // HITAN refers to the status request, which may have been sent together with other segments.
+            const segNo = response.findSegment(HITAN)?.reference;
+            this.applyAcknowledgement(error.creditTransferSubmission, response, segNo);
         }
         return response;
     }

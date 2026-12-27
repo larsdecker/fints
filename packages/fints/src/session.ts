@@ -26,6 +26,12 @@ export interface BankParameters {
     supportsScheduledCreditTransfer: boolean;
     supportsDirectDebit: boolean;
     painFormats: string[];
+    /**
+     * The orders which require a check of the payee's name, e.g. "HKCCS".
+     */
+    vopOrders: string[];
+    vopReportFormats: string[];
+    vopNoticeStructured: boolean;
 }
 
 /**
@@ -86,4 +92,7 @@ export const BANK_PARAMETER_NAMES: (keyof BankParameters)[] = [
     "supportsScheduledCreditTransfer",
     "supportsDirectDebit",
     "painFormats",
+    "vopOrders",
+    "vopReportFormats",
+    "vopNoticeStructured",
 ];

@@ -50,22 +50,25 @@ try {
 - **In der URL:** `/fints/<szenario>`. Empfohlen für automatische Tests, weil sie sich so nicht gegenseitig stören.
 - **Global:** `/fints` nutzt das Szenario, das in der Oberfläche oder mit `-scenario` gewählt ist.
 
-| Szenario                                      | Ablauf                                           |
-| --------------------------------------------- | ------------------------------------------------ |
-| `ohne-tan`                                    | alles ohne Freigabe                              |
-| `push-login`                                  | Login wartet auf Bestätigung von Hand (Standard) |
-| `push-login-auto`                             | Login, App bestätigt nach 3 s                    |
-| `push-abgelehnt`, `push-timeout`              | Kunde lehnt ab, Freigabe verfällt nach 5 s       |
-| `push-ueberweisung`, `push-ueberweisung-auto` | nur Zahlungen brauchen eine Freigabe             |
-| `push-alles`                                  | Login, Umsätze und Zahlungen einzeln freigeben   |
-| `push-mit-0030`                               | Bank sendet zusätzlich 0030                      |
-| `tan-login`, `tan-ueberweisung`               | TAN eintippen                                    |
-| `umsaetze-90-tage`                            | nur ältere Umsätze brauchen eine TAN             |
-| `photo-tan`, `photo-tan-v7`                   | TAN mit Bild, HITAN 6 oder 7                     |
-| `nur-camt`, `viele-seiten`                    | CAMT statt MT940, Umsätze mit Aufsetzpunkt       |
-| `http-500`, `verbindungsabbruch`, `langsam`   | technische Störungen                             |
-| `wartung`, `gesperrt`, `dialogabbruch`        | fachliche Fehler                                 |
-| `streng`                                      | genau nach Spezifikation, siehe unten            |
+| Szenario                                      | Ablauf                                                      |
+| --------------------------------------------- | ----------------------------------------------------------- |
+| `ohne-tan`                                    | alles ohne Freigabe                                         |
+| `push-login`                                  | Login wartet auf Bestätigung von Hand (Standard)            |
+| `push-login-auto`                             | Login, App bestätigt nach 3 s                               |
+| `push-abgelehnt`, `push-timeout`              | Kunde lehnt ab, Freigabe verfällt nach 5 s                  |
+| `push-ueberweisung`, `push-ueberweisung-auto` | nur Zahlungen brauchen eine Freigabe                        |
+| `push-alles`                                  | Login, Umsätze und Zahlungen einzeln freigeben              |
+| `push-mit-0030`                               | Bank sendet zusätzlich 0030                                 |
+| `tan-login`, `tan-ueberweisung`               | TAN eintippen                                               |
+| `umsaetze-90-tage`                            | nur ältere Umsätze brauchen eine TAN                        |
+| `photo-tan`, `photo-tan-v7`                   | TAN mit Bild, HITAN 6 oder 7                                |
+| `nur-camt`, `viele-seiten`                    | CAMT statt MT940, Umsätze mit Aufsetzpunkt                  |
+| `namensabgleich`, `namensabgleich-hkvpa`      | Namensabgleich mit TAN, HKVPA nur bei Abweichung oder immer |
+| `namensabgleich-push`                         | Ergebnis erst nach zwei Abfragen, Auftrag erneut, Push      |
+| `namensabgleich-ohne-tan`                     | passender Name wird nach HKVPA ohne TAN ausgeführt          |
+| `http-500`, `verbindungsabbruch`, `langsam`   | technische Störungen                                        |
+| `wartung`, `gesperrt`, `dialogabbruch`        | fachliche Fehler                                            |
+| `streng`                                      | genau nach Spezifikation, siehe unten                       |
 
 Drei falsche PINs sperren den Benutzer in jedem Szenario. „Zurücksetzen“ hebt das auf.
 
@@ -106,7 +109,11 @@ Die ID einer Freigabe ist `error.transactionReference` im Client.
 ## Umfang und Abweichungen von der Spezifikation
 
 Unterstützt: Synchronisierung, Dialog, `HKTAN` 6/7 (Prozess 4, 2, S), `HKSPA`, `HKSAL`, `HKKAZ`, `HKCAZ`, `HKCDB`, `HKWPD`,
-`HKCCS`, `HKDSE`, `HKTAB`. Nicht enthalten: FinTS 4.1, HBCI mit Schlüsseln, Namensabgleich (VOP), Mehrfach-TAN.
+`HKCCS`, `HKDSE`, `HKTAB`, Namensabgleich (`HKVPP`, `HKVPA`). Nicht enthalten: FinTS 4.1, HBCI mit Schlüsseln, Opt-out vom
+Namensabgleich (`HKVOO`), Mehrfach-TAN.
+
+Der Namensabgleich ist nur in Szenarien mit `vop` aktiv. Verglichen wird mit den Namen der eigenen Kunden: gleicher Name
+passt, nur gleicher Nachname passt teilweise, eine fremde IBAN ist nicht prüfbar.
 
 BPD und UPD schickt der Server nur mit, wenn die Versionen in `HKVVB` veraltet sind oder synchronisiert wird.
 
