@@ -164,8 +164,10 @@ const client = new PinTanClient({
     pin: "12345",
     blz: "12345678",
     timeout: 45000, // ms, default 30000
-    maxRetries: 5, // default 3
+    maxRetries: 5, // default 3; transfers, other orders and TANs are never sent twice
     retryDelay: 2000, // ms, default 1000
+    tanMethodId: "923", // security function of the TAN method, default: first one allowed by the bank
+    tanMedium: "My phone", // name of the TAN medium, if the bank asks for one
     debug: true, // logs XML – disable in production
 });
 ```

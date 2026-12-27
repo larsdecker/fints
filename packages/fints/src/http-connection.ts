@@ -23,6 +23,7 @@ export class ConnectionConfig {
     public timeout = 30000;
     /**
      * Maximum number of retry attempts for failed requests. Default: 3
+     * Orders (e.g. transfers) and messages carrying a TAN are never sent again.
      */
     public maxRetries = 3;
     /**
@@ -48,10 +49,11 @@ export class HttpConnection extends ConnectionConfig implements Connection {
             verbose(`Parsed Request:\n${request.debugString}`);
         }
 
+        const maxRetries = request.isRepeatable ? this.maxRetries : 0;
         let lastError: Error | null = null;
         let attempt = 0;
 
-        while (attempt <= this.maxRetries) {
+        while (attempt <= maxRetries) {
             try {
                 const controller = new AbortController();
                 const timeoutId = setTimeout(() => controller.abort(), this.timeout);
@@ -84,21 +86,26 @@ export class HttpConnection extends ConnectionConfig implements Connection {
                 // Check if error is due to timeout (AbortError is thrown when fetch is aborted)
                 const isTimeout = error.name === "AbortError";
 
-                if (attempt <= this.maxRetries) {
+                if (attempt <= maxRetries) {
                     // Calculate exponential backoff delay
                     const delay = this.retryDelay * Math.pow(2, attempt - 1);
                     verbose(
-                        `Request failed (attempt ${attempt}/${this.maxRetries + 1}), retrying in ${delay}ms: ${error.message}`,
+                        `Request failed (attempt ${attempt}/${maxRetries + 1}), retrying in ${delay}ms: ${error.message}`,
                     );
                     await new Promise((resolve) => setTimeout(resolve, delay));
                 } else {
                     // Max retries reached
+                    const hint = request.isRepeatable
+                        ? ""
+                        : ". The bank may have processed the order nevertheless, check this before submitting it again.";
                     if (isTimeout) {
                         throw new Error(
-                            `FinTS request timed out after ${this.maxRetries + 1} attempts (timeout: ${this.timeout}ms)`,
+                            `FinTS request timed out after ${maxRetries + 1} attempts (timeout: ${this.timeout}ms)${hint}`,
                         );
                     }
-                    throw new Error(`FinTS request failed after ${this.maxRetries + 1} attempts: ${lastError.message}`);
+                    throw new Error(
+                        `FinTS request failed after ${maxRetries + 1} attempts: ${lastError.message}${hint}`,
+                    );
                 }
             }
         }

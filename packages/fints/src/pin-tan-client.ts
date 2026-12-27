@@ -38,6 +38,14 @@ export interface PinTanClientConfig extends Partial<ConnectionConfig> {
      */
     debug?: boolean;
     /**
+     * The security function of the TAN method to use, e.g. "923". Defaults to the first one allowed by the bank.
+     */
+    tanMethodId?: string;
+    /**
+     * The name of the TAN medium to use, e.g. the name of the registered mobile phone.
+     */
+    tanMedium?: string;
+    /**
      * Configuration for decoupled TAN (asynchronous authentication)
      */
     decoupledTanConfig?: DecoupledTanConfig;
@@ -68,10 +76,10 @@ export class PinTanClient extends Client {
     }
 
     public createDialog(dialogConfig?: DialogConfig) {
-        const { blz, name, pin, productId = PRODUCT_NAME, decoupledTanConfig } = this.config;
+        const { blz, name, pin, productId = PRODUCT_NAME, tanMethodId, tanMedium, decoupledTanConfig } = this.config;
         const { connection } = this;
         return new Dialog(
-            dialogConfig ? dialogConfig : { blz, name, pin, systemId: "0", productId },
+            dialogConfig ? dialogConfig : { blz, name, pin, systemId: "0", productId, tanMethodId, tanMedium },
             connection,
             decoupledTanConfig,
         );

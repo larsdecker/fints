@@ -1,4 +1,4 @@
-import { Connection, BankCapabilities } from "./types";
+import { Connection, BankCapabilities, SEPAAccount } from "./types";
 import {
     HKIDN,
     HKVVB,
@@ -57,6 +57,28 @@ export class DialogConfig {
      * by the server at the first request.
      */
     public systemId: string;
+    /**
+     * The security function of the TAN method to use, e.g. "923". Defaults to the first one allowed by the bank.
+     */
+    public tanMethodId?: string;
+    /**
+     * The name of the TAN medium to use, e.g. the name of the registered mobile phone.
+     */
+    public tanMedium?: string;
+}
+
+/**
+ * A query for statements which was interrupted by a TAN challenge.
+ */
+export interface PendingStatements {
+    orderType: "HKKAZ" | "HKCAZ";
+    account: SEPAAccount;
+    startDate?: Date;
+    endDate?: Date;
+    /**
+     * The booked transactions (MT940) or documents (CAMT) received before the bank asked for a TAN.
+     */
+    parts: string[];
 }
 
 /**
@@ -170,6 +192,11 @@ export class Dialog extends DialogConfig {
      */
     public pendingPin?: string;
 
+    /**
+     * The query for statements which awaits authorization by TAN.
+     */
+    public pendingStatements?: PendingStatements;
+
     public connection: Connection;
 
     /**
@@ -233,7 +260,7 @@ export class Dialog extends DialogConfig {
         const hkcseVersion = response.segmentMaxVersion(HICSES);
         this.hkcseVersion = hkcseVersion > 0 ? hkcseVersion : 1;
         this.supportsScheduledCreditTransfer = hkcseVersion > 0;
-        this.tanMethods = response.supportedTanMethods;
+        this.tanMethods = this.preferSelectedTanMethod(response.supportedTanMethods);
         this.painFormats = response.painFormats;
         const hikazs = response.findSegment(HIKAZS);
         this.hikazsMinSignatures = hikazs?.minSignatures ?? 0;
@@ -245,13 +272,41 @@ export class Dialog extends DialogConfig {
     }
 
     /**
+     * All requests use the first TAN method, hence move the selected one to the front.
+     */
+    private preferSelectedTanMethod(tanMethods: TanMethod[]): TanMethod[] {
+        if (!this.tanMethodId) {
+            return tanMethods;
+        }
+        const isSelected = (method: TanMethod) => method.securityFunction === String(this.tanMethodId);
+        if (!tanMethods.some(isSelected)) {
+            const available = tanMethods.map((method) => `${method.securityFunction} (${method.name})`).join(", ");
+            throw new Error(`TAN method ${this.tanMethodId} is not available. Available methods: ${available}`);
+        }
+        return [...tanMethods.filter(isSelected), ...tanMethods.filter((method) => !isSelected(method))];
+    }
+
+    /**
+     * The TAN medium to send in HKTAN, already escaped. `undefined` if none should be sent.
+     */
+    public get hktanMedium(): string | undefined {
+        if (this.tanMedium) {
+            return escapeFinTS(this.tanMedium);
+        }
+        const [tanMethod] = this.tanMethods;
+        // Without a selected medium only a placeholder can be sent if the bank insists on a value.
+        const isRequired = tanMethod?.descriptionRequired === "2" || this.hktanVersion < 6;
+        return isRequired && tanMethod?.name ? escapeFinTS(tanMethod.name) : undefined;
+    }
+
+    /**
      * Send the initializing request to the server.
      * The dialog is ready for performing custom requests afterwards.
      */
     public async init(): Promise<Response> {
-        const { blz, name, pin, dialogId, msgNo, tanMethods } = this;
+        const { blz, name, pin, systemId, dialogId, msgNo, tanMethods } = this;
         const segments: Segment<any>[] = [
-            new HKIDN({ segNo: 3, blz, name, systemId: "0" }),
+            new HKIDN({ segNo: 3, blz, name, systemId }),
             new HKVVB({ segNo: 4, productId: this.productId, lang: 0 }),
         ];
         if (this.hktanVersion >= 6) {
@@ -259,7 +314,7 @@ export class Dialog extends DialogConfig {
             segments.push(new HKTAN({ segNo: 5, version, process: "4" }));
         }
         const response: Response = await this.send(
-            new Request({ blz, name, pin, systemId: "0", dialogId, msgNo, segments, tanMethods }),
+            new Request({ blz, name, pin, systemId, dialogId, msgNo, segments, tanMethods }),
         );
         this.dialogId = response.dialogId;
         return response;

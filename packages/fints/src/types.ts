@@ -332,6 +332,25 @@ export interface PartyIdentification {
  */
 export interface Transaction extends MT940Transaction {
     descriptionStructured?: StructuredDescription;
+    /**
+     * The single payments of a batch booking (CAMT only). Missing for bookings with only one payment.
+     */
+    batch?: BatchTransaction[];
+}
+
+/**
+ * A single payment of a batch booking.
+ */
+export interface BatchTransaction {
+    /**
+     * Unsigned amount, `undefined` if the bank only provides the total.
+     */
+    amount?: number;
+    currency: string;
+    isCredit: boolean;
+    name: string;
+    description: string;
+    descriptionStructured: Partial<StructuredDescription>;
 }
 
 /**

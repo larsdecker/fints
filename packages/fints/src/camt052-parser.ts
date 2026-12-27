@@ -1,5 +1,5 @@
-import { Statement, Transaction, StructuredDescription } from "./types";
-import { XMLParser } from "fast-xml-parser";
+import { Statement, Transaction, BatchTransaction, StructuredDescription } from "./types";
+import { XMLParser, XMLValidator } from "fast-xml-parser";
 
 const parserOptions = {
     ignoreAttributes: false,
@@ -8,7 +8,7 @@ const parserOptions = {
     parseTagValue: false,
     trimValues: true,
     removeNSPrefix: true,
-    isArray: (name: string) => ["Rpt", "Ntry", "Bal", "Ustrd", "TxDtls"].includes(name),
+    isArray: (name: string) => ["Rpt", "Ntry", "Bal", "Ustrd", "NtryDtls", "TxDtls"].includes(name),
 };
 
 function getVal(obj: unknown, path: string): unknown {
@@ -49,11 +49,96 @@ function ensureArray<T>(value: T | T[] | undefined | null): T[] {
     return Array.isArray(value) ? value : [value];
 }
 
+/**
+ * Parse the counterparty and the references of a single `TxDtls` element.
+ */
+function parseDetails(txDtls: Record<string, unknown> | undefined, isCredit: boolean, fallbackDescription: string) {
+    const debtorName =
+        getStr(txDtls, "RltdPties.Dbtr.Pty.Nm") || getStr(txDtls, "RltdPties.Dbtr.Nm") || getStr(txDtls, "Dbtr.Nm");
+    const creditorName =
+        getStr(txDtls, "RltdPties.Cdtr.Pty.Nm") || getStr(txDtls, "RltdPties.Cdtr.Nm") || getStr(txDtls, "Cdtr.Nm");
+    const name = (isCredit ? debtorName : creditorName) || "";
+
+    const dbtrIban = getStr(txDtls, "RltdPties.DbtrAcct.Id.IBAN") || getStr(txDtls, "DbtrAcct.Id.IBAN");
+    const cdtrIban = getStr(txDtls, "RltdPties.CdtrAcct.Id.IBAN") || getStr(txDtls, "CdtrAcct.Id.IBAN");
+    const counterpartyIban = (isCredit ? dbtrIban : cdtrIban) || "";
+
+    const dbtrBic =
+        getStr(txDtls, "RltdAgts.DbtrAgt.FinInstnId.BICFI") ||
+        getStr(txDtls, "RltdAgts.DbtrAgt.FinInstnId.BIC") ||
+        getStr(txDtls, "DbtrAgt.FinInstnId.BICFI") ||
+        getStr(txDtls, "DbtrAgt.FinInstnId.BIC");
+    const cdtrBic =
+        getStr(txDtls, "RltdAgts.CdtrAgt.FinInstnId.BICFI") ||
+        getStr(txDtls, "RltdAgts.CdtrAgt.FinInstnId.BIC") ||
+        getStr(txDtls, "CdtrAgt.FinInstnId.BICFI") ||
+        getStr(txDtls, "CdtrAgt.FinInstnId.BIC");
+    const counterpartyBic = (isCredit ? dbtrBic : cdtrBic) || "";
+
+    const rmtInf = getVal(txDtls, "RmtInf") as Record<string, unknown> | undefined;
+    const ustrdArr: string[] = rmtInf ? ensureArray(rmtInf.Ustrd as string[]).map(String) : [];
+    const ustrd = ustrdArr.join(" ");
+    const description = ustrd || fallbackDescription;
+
+    const endToEndId = getStr(txDtls, "Refs.EndToEndId") || "";
+    const mandateId = getStr(txDtls, "Refs.MndtId") || "";
+    const creditorId =
+        getStr(txDtls, "RltdPties.Cdtr.Pty.Id.PrvtId.Othr.Id") ||
+        getStr(txDtls, "RltdPties.Cdtr.Id.PrvtId.Othr.Id") ||
+        "";
+
+    const descriptionStructured: Partial<StructuredDescription> = {
+        name,
+        text: description,
+        iban: counterpartyIban,
+        bic: counterpartyBic,
+        primaNota: "",
+        reference: {
+            raw: description,
+            endToEndRef: endToEndId || undefined,
+            mandateRef: mandateId || undefined,
+            creditorId: creditorId || undefined,
+        },
+    };
+
+    return { name, description, endToEndId, mandateId, descriptionStructured };
+}
+
+/**
+ * Parse one of multiple `TxDtls` elements of a batch booking.
+ */
+function parseBatchTransaction(
+    txDtls: Record<string, unknown>,
+    entryIsCredit: boolean,
+    entryCurrency: string,
+): BatchTransaction {
+    const indicator = (getStr(txDtls, "CdtDbtInd") || "").trim().toUpperCase();
+    const isCredit = indicator ? indicator === "CRDT" : entryIsCredit;
+    const { name, description, descriptionStructured } = parseDetails(txDtls, isCredit, "");
+    const amtNode = getVal(txDtls, "Amt") ?? getVal(txDtls, "AmtDtls.TxAmt.Amt");
+    const { value: amount, currency } =
+        amtNode == null ? { value: undefined, currency: entryCurrency } : parseAmount(amtNode);
+    return { amount, currency, isCredit, name, description, descriptionStructured };
+}
+
+/**
+ * Parse a camt.052 document.
+ *
+ * @throws If the document is not a valid camt.052 document, as an empty result would look like an account
+ * without transactions.
+ */
 export function parseCamt052(xml: string): Statement[] {
     if (!xml?.trim()) return [];
 
+    const validation = XMLValidator.validate(xml);
+    if (validation !== true) {
+        throw new Error(`Invalid CAMT document: ${validation.err.msg}`);
+    }
     const parser = new XMLParser(parserOptions);
     const parsed = parser.parse(xml);
+    if (!("Document" in parsed) && !("BkToCstmrAcctRpt" in parsed)) {
+        throw new Error("Invalid CAMT document: The root element is missing.");
+    }
     const doc = parsed.Document || parsed;
     const report = doc.BkToCstmrAcctRpt || doc;
     const reports: Record<string, unknown>[] = ensureArray(report.Rpt);
@@ -88,64 +173,19 @@ export function parseCamt052(xml: string): Statement[] {
             const valueDate = parseDate(getStr(ntry, "ValDt.Dt") || getStr(ntry, "ValDt.DtTm"));
             const acctSvcrRef = getStr(ntry, "AcctSvcrRef") || "";
 
-            const ntryDtls = getVal(ntry, "NtryDtls") as Record<string, unknown> | undefined;
-            const txDtlsList: Record<string, unknown>[] = ntryDtls
-                ? ensureArray(ntryDtls.TxDtls as Record<string, unknown>[])
-                : [];
-            const txDtls = txDtlsList[0] as Record<string, unknown> | undefined;
-
-            const debtorName =
-                getStr(txDtls, "RltdPties.Dbtr.Pty.Nm") ||
-                getStr(txDtls, "RltdPties.Dbtr.Nm") ||
-                getStr(txDtls, "Dbtr.Nm");
-            const creditorName =
-                getStr(txDtls, "RltdPties.Cdtr.Pty.Nm") ||
-                getStr(txDtls, "RltdPties.Cdtr.Nm") ||
-                getStr(txDtls, "Cdtr.Nm");
-            const name = (isCredit ? debtorName : creditorName) || "";
-
-            const dbtrIban = getStr(txDtls, "RltdPties.DbtrAcct.Id.IBAN") || getStr(txDtls, "DbtrAcct.Id.IBAN");
-            const cdtrIban = getStr(txDtls, "RltdPties.CdtrAcct.Id.IBAN") || getStr(txDtls, "CdtrAcct.Id.IBAN");
-            const counterpartyIban = (isCredit ? dbtrIban : cdtrIban) || "";
-
-            const dbtrBic =
-                getStr(txDtls, "RltdAgts.DbtrAgt.FinInstnId.BICFI") ||
-                getStr(txDtls, "RltdAgts.DbtrAgt.FinInstnId.BIC") ||
-                getStr(txDtls, "DbtrAgt.FinInstnId.BICFI") ||
-                getStr(txDtls, "DbtrAgt.FinInstnId.BIC");
-            const cdtrBic =
-                getStr(txDtls, "RltdAgts.CdtrAgt.FinInstnId.BICFI") ||
-                getStr(txDtls, "RltdAgts.CdtrAgt.FinInstnId.BIC") ||
-                getStr(txDtls, "CdtrAgt.FinInstnId.BICFI") ||
-                getStr(txDtls, "CdtrAgt.FinInstnId.BIC");
-            const counterpartyBic = (isCredit ? dbtrBic : cdtrBic) || "";
-
-            const rmtInf = getVal(txDtls, "RmtInf") as Record<string, unknown> | undefined;
-            const ustrdArr: string[] = rmtInf ? ensureArray(rmtInf.Ustrd as string[]).map(String) : [];
-            const ustrd = ustrdArr.join(" ");
             const addtlNtryInf = getStr(ntry, "AddtlNtryInf") || getStr(ntry, "AddtlTxInf") || "";
-            const description = ustrd || addtlNtryInf;
-
-            const endToEndId = getStr(txDtls, "Refs.EndToEndId") || "";
-            const mandateId = getStr(txDtls, "Refs.MndtId") || "";
-            const creditorId =
-                getStr(txDtls, "RltdPties.Cdtr.Pty.Id.PrvtId.Othr.Id") ||
-                getStr(txDtls, "RltdPties.Cdtr.Id.PrvtId.Othr.Id") ||
-                "";
-
-            const descriptionStructured: Partial<StructuredDescription> = {
-                name,
-                text: description,
-                iban: counterpartyIban,
-                bic: counterpartyBic,
-                primaNota: "",
-                reference: {
-                    raw: description,
-                    endToEndRef: endToEndId || undefined,
-                    mandateRef: mandateId || undefined,
-                    creditorId: creditorId || undefined,
-                },
-            };
+            const txDtlsList = ensureArray(ntry.NtryDtls as Record<string, unknown>[]).flatMap((ntryDtls) =>
+                ensureArray(ntryDtls?.TxDtls as Record<string, unknown>[]),
+            );
+            const { name, description, endToEndId, mandateId, descriptionStructured } = parseDetails(
+                txDtlsList[0],
+                isCredit,
+                addtlNtryInf,
+            );
+            const batch: BatchTransaction[] | undefined =
+                txDtlsList.length > 1
+                    ? txDtlsList.map((txDtls) => parseBatchTransaction(txDtls, isCredit, currency))
+                    : undefined;
 
             return {
                 id: acctSvcrRef,
@@ -161,6 +201,7 @@ export function parseCamt052(xml: string): Statement[] {
                 bankReference: description,
                 descriptionStructured,
                 details: [name, description, endToEndId, mandateId].filter(Boolean).join("\n"),
+                ...(batch ? { batch } : {}),
             } as unknown as Transaction;
         });
 

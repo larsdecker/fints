@@ -7,8 +7,8 @@ export class HKCAZProps {
     public segNo: number;
     public version: number;
     public account: SEPAAccount;
-    public startDate: Date;
-    public endDate: Date;
+    public startDate?: Date;
+    public endDate?: Date;
     public camtFormat: string;
     public touchdown: string;
 }
@@ -27,8 +27,8 @@ export class HKCAZ extends SegmentClass(HKCAZProps) {
             serializedAccount,
             Format.stringEscaped(camtFormat),
             Format.jn(false),
-            Format.date(startDate),
-            Format.date(endDate),
+            startDate ? Format.date(startDate) : Format.empty(),
+            endDate ? Format.date(endDate) : Format.empty(),
             Format.empty(),
             Format.stringEscaped(touchdown),
         ];
