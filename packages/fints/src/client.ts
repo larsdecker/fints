@@ -302,7 +302,8 @@ export abstract class Client {
                 endDate,
             }),
         );
-        if (shouldInitializeDialog && dialog.hktanVersion >= 6) {
+        // Also required in an existing dialog, otherwise the bank can not ask for a TAN.
+        if (dialog.hktanVersion >= 6) {
             const version = dialog.hktanVersion >= 7 ? 7 : 6;
             segments.push(
                 new HKTAN({
@@ -310,7 +311,7 @@ export abstract class Client {
                     version,
                     process: "4",
                     segmentReference: "HKKAZ",
-                    medium: dialog.tanMethods[0].name,
+                    medium: dialog.tanMethods[0]?.name,
                 }),
             );
         }

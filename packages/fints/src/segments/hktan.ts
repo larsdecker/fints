@@ -44,7 +44,7 @@ export class HKTAN extends SegmentClass(HKTANProps) {
                 }
             } else {
                 if (version === 6 || version === 7) {
-                    return [process, "HKIDN"];
+                    return [process, segmentReference || "HKIDN"];
                 } else {
                     return [process];
                 }

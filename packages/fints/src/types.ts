@@ -359,11 +359,11 @@ export interface Balance {
      */
     currency: string;
     /**
-     * Balance which is already booked of this account.
+     * Balance which is already booked of this account. Negative if the account is overdrawn.
      */
     bookedBalance: number;
     /**
-     * Balance of pending transactions of this account.
+     * Balance of pending transactions of this account. Negative for a debit balance.
      */
     pendingBalance: number;
     /**
