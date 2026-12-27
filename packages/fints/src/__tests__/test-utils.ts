@@ -1,4 +1,4 @@
-import { parse } from "../utils";
+import { decodeXml, encodeXml, parse } from "../utils";
 
 describe("parse", () => {
     const testData = [
@@ -51,5 +51,17 @@ describe("parse", () => {
 
     testData.forEach(({ str, segments }) => {
         test(str, () => expect(parse(str)).toEqual(segments));
+    });
+});
+
+describe("encodeXml / decodeXml", () => {
+    test("represents every UTF-8 byte as one character", () => {
+        expect(encodeXml("Müller")).toBe("M\u00c3\u00bcller");
+        expect(decodeXml(encodeXml("Müller €"))).toBe("Müller €");
+    });
+
+    test("leaves data unchanged that is not UTF-8", () => {
+        expect(decodeXml("Müller")).toBe("Müller");
+        expect(decodeXml("€")).toBe("€");
     });
 });

@@ -113,3 +113,25 @@ testSegment(
     ],
     "in",
 );
+
+describe("HITANS version 7", () => {
+    test("reads multiple TAN methods with 26 fields each", () => {
+        const segment = new HITANS(
+            "HITANS:53:7:4+1+1+0+J:N:0:" +
+                "920:2:SMS::1.0:smsTAN:6:1:smsTAN:2048:N:1:N:0:0:N:N:00:0:N:1::::::" +
+                "921:2:APP:Decoupled::pushTAN:::pushTAN:2048:N:1:N:0:0:N:J:00:0:N:1:60:5:2:J:N'",
+        );
+        expect(segment.tanMethods).toHaveLength(2);
+        const [sms, push] = segment.tanMethods;
+        expect(sms.securityFunction).toBe("920");
+        expect(sms.decoupledMaxStatusRequests).toBeUndefined();
+        expect(push.securityFunction).toBe("921");
+        expect(push.name).toBe("pushTAN");
+        expect(push.challengeStructured).toBe(true);
+        expect(push.decoupledMaxStatusRequests).toBe(60);
+        expect(push.decoupledWaitBeforeFirstStatusRequest).toBe(5);
+        expect(push.decoupledWaitBetweenStatusRequests).toBe(2);
+        expect(push.decoupledManualConfirmationAllowed).toBe(true);
+        expect(push.decoupledAutoConfirmationAllowed).toBe(false);
+    });
+});

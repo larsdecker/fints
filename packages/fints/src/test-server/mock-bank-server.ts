@@ -440,17 +440,15 @@ export class MockBankServerV3 implements Connection {
         // maxRequests+minSignatures+securityClass+oneStepAllowed:multiple:securityProfile:method1_fields...:method2_fields...'
         //
         // All TAN method data goes into a SINGLE '+'-field (DEG), separated by ':'.
-        // Per-method field order for v7 (tanMethodArgumentMap v7, 30 fields):
+        // Per-method field order for v7 (tanMethodArgumentMap v7, 26 fields):
         //   securityFunction, tanProcess, techId, zkaId, zkaVersion, name,
         //   maxLengthInput, allowedFormat, textReturnvalue, maxLengthReturnvalue,
-        //   numberOfSupportedLists, multiple, tanTimeDialogAssociation,
-        //   tanDialogOptions, tanListNumberRequired, cancellable,
-        //   smsChargeAccountRequired, principalAccountRequired,
-        //   challengeClassRequired, challengeValueRequired, challengeStructured,
-        //   initializationMode, supportedMediaNumber, hhdUcRequired,
-        //   activeTanMedia, decoupledMaxStatusRequests,
-        //   decoupledWaitBeforeFirstStatusRequest, decoupledWaitBetweenStatusRequests,
-        //   decoupledManualConfirmationAllowed, decoupledAutoConfirmationAllowed
+        //   multiple, tanTimeDialogAssociation, cancellable, smsChargeAccountRequired,
+        //   principalAccountRequired, challengeClassRequired, challengeStructured,
+        //   initializationMode, descriptionRequired, hhdUcRequired, supportedMediaNumber,
+        //   decoupledMaxStatusRequests, decoupledWaitBeforeFirstStatusRequest,
+        //   decoupledWaitBetweenStatusRequests, decoupledManualConfirmationAllowed,
+        //   decoupledAutoConfirmationAllowed
         const methodFields = TEST_TAN_METHODS_V3.map((m) =>
             [
                 m.securityFunction, // 1 securityFunction
@@ -463,26 +461,22 @@ export class MockBankServerV3 implements Connection {
                 m.allowedFormat, // 8 allowedFormat
                 "", // 9 textReturnvalue
                 m.maxLengthInput, // 10 maxLengthReturnvalue
-                "1", // 11 numberOfSupportedLists
-                "J", // 12 multiple
-                "1", // 13 tanTimeDialogAssociation
-                "0", // 14 tanDialogOptions
-                "N", // 15 tanListNumberRequired
-                "J", // 16 cancellable
-                "N", // 17 smsChargeAccountRequired
-                "N", // 18 principalAccountRequired
-                "N", // 19 challengeClassRequired
-                "N", // 20 challengeValueRequired
-                "N", // 21 challengeStructured
-                "00", // 22 initializationMode
-                "1", // 23 supportedMediaNumber
-                "N", // 24 hhdUcRequired
-                "0", // 25 activeTanMedia
-                m.numStatusRequests, // 26 decoupledMaxStatusRequests
-                m.firstDelaySeconds, // 27 decoupledWaitBeforeFirstStatusRequest
-                m.delayBetweenSeconds, // 28 decoupledWaitBetweenStatusRequests
-                "N", // 29 decoupledManualConfirmationAllowed
-                "N", // 30 decoupledAutoConfirmationAllowed
+                "J", // 11 multiple
+                "1", // 12 tanTimeDialogAssociation
+                "J", // 13 cancellable
+                "0", // 14 smsChargeAccountRequired
+                "0", // 15 principalAccountRequired
+                "N", // 16 challengeClassRequired
+                "N", // 17 challengeStructured
+                "00", // 18 initializationMode
+                "0", // 19 descriptionRequired
+                "N", // 20 hhdUcRequired
+                "1", // 21 supportedMediaNumber
+                m.numStatusRequests, // 22 decoupledMaxStatusRequests
+                m.firstDelaySeconds, // 23 decoupledWaitBeforeFirstStatusRequest
+                m.delayBetweenSeconds, // 24 decoupledWaitBetweenStatusRequests
+                "N", // 25 decoupledManualConfirmationAllowed
+                "N", // 26 decoupledAutoConfirmationAllowed
             ].join(":"),
         ).join(":");
 

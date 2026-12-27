@@ -1,4 +1,5 @@
 import { Format } from "../format";
+import { encodeXml } from "../utils";
 import { SegmentClass } from "./segment";
 import { SEPAAccount } from "../types";
 import { COUNTRY_CODE } from "../constants";
@@ -23,7 +24,7 @@ export class HKCCS extends SegmentClass(HKCCSProps) {
         return [
             [iban, bic, accountNumber, subAccount || "", String(COUNTRY_CODE), blz],
             painDescriptor,
-            Format.stringWithLength(painMessage),
+            Format.stringWithLength(encodeXml(painMessage)),
         ];
     }
 

@@ -21,3 +21,19 @@ testSegment(
     ],
     "in",
 );
+
+describe("HITAN challenge media", () => {
+    const media = "\u0000\u0009image/png\u0000\u0003abc";
+
+    test.each([6, 7])("reads the image of version %i", (version) => {
+        const segment = new HITAN(`HITAN:5:${version}:4+4++ref+text+@${media.length}@${media}+20260315:120000+Handy'`);
+        expect(segment.challengeMediaType).toBe("image/png");
+        expect(segment.challengeMedia.toString()).toBe("abc");
+    });
+
+    test.each([6, 7])("accepts a missing image followed by further groups in version %i", (version) => {
+        const segment = new HITAN(`HITAN:5:${version}:4+4++ref+text++20260315:120000+Handy'`);
+        expect(segment.transactionReference).toBe("ref");
+        expect(segment.challengeMedia).toHaveLength(0);
+    });
+});

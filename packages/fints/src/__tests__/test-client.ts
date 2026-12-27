@@ -49,7 +49,8 @@ describe("Client", () => {
         const tanMethod = new TanMethod(6);
         tanMethod.name = "photoTAN";
         savedDialog.tanMethods = [tanMethod];
-        savedDialog.msgNo = 1;
+        // The dialog has already counted the message that was answered with the TAN challenge.
+        savedDialog.msgNo = 2;
         savedDialog.dialogId = "13579";
 
         const resumedDialog = await client.completeLogin(savedDialog, "ref123", "987654");

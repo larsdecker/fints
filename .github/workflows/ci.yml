@@ -47,3 +47,49 @@ jobs:
       - name: Test fints-lib-cli
         working-directory: packages/fints-cli
         run: yarn test
+
+  test-server:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: test-server/go.mod
+          cache: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'yarn'
+
+      - name: Check formatting and vet
+        working-directory: test-server
+        run: |
+          test -z "$(gofmt -l .)" || { gofmt -d .; exit 1; }
+          go vet ./...
+
+      - name: Test server
+        working-directory: test-server
+        run: go test -race ./...
+
+      - name: Build server
+        working-directory: test-server
+        run: go build -o fints-testserver .
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Build fints-lib
+        working-directory: packages/fints
+        run: yarn build
+
+      - name: End-to-end tests
+        working-directory: test-server
+        run: node --test e2e/scenarios.test.mjs

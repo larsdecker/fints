@@ -152,9 +152,14 @@ export abstract class Client {
             result.push(...response.findSegments(HISAL));
             return result;
         }, []);
-        const hisal: HISAL = segments.find(
-            (s) => s.account.accountNumber === account.accountNumber && s.account.blz === account.blz,
+        const hisal: HISAL | undefined = segments.find((s) =>
+            s.account.iban && account.iban
+                ? s.account.iban === account.iban
+                : s.account.accountNumber === account.accountNumber && s.account.blz === account.blz,
         );
+        if (!hisal) {
+            throw new Error("The bank did not return a balance for the requested account.");
+        }
         return {
             account,
             availableBalance: hisal.availableBalance,
@@ -309,7 +314,6 @@ export abstract class Client {
         tan: string,
     ): Promise<Statement[]> {
         const dialog = this.createDialog(savedDialog);
-        dialog.msgNo = dialog.msgNo + 1;
         const segments: Segment<any>[] = [];
         const version = dialog.hktanVersion >= 7 ? 7 : 6;
         segments.push(
@@ -338,7 +342,6 @@ export abstract class Client {
      */
     public async completeLogin(savedDialog: DialogConfig, transactionReference: string, tan: string): Promise<Dialog> {
         const dialog = this.createDialog(savedDialog);
-        dialog.msgNo = dialog.msgNo + 1;
         const version = dialog.hktanVersion >= 7 ? 7 : 6;
         const segments: Segment<any>[] = [
             new HKTAN({
@@ -364,6 +367,10 @@ export abstract class Client {
         let touchdown: string;
         const responses: Response[] = [];
         do {
+            const [firstSegment] = segments;
+            if (firstSegment instanceof HKKAZ) {
+                firstSegment.touchdown = touchdown;
+            }
             const request = this.createRequest(dialog, segments, tan);
             const response = await dialog.send(request);
             touchdowns = response.getTouchdowns(request);
@@ -425,14 +432,13 @@ export abstract class Client {
         if (shouldEndDialog) {
             await dialog.end();
         }
-        const camtXml = responses
-            .reduce((result, response: Response) => {
-                result.push(...response.findSegments(HICAZ));
-                return result;
-            }, [] as HICAZ[])
-            .map((segment) => segment.bookedTransactions || "")
-            .join("");
-        return parseCamt052(camtXml);
+        // Every page is a complete XML document and needs to be parsed on its own.
+        return responses.reduce((result, response: Response) => {
+            response.findSegments(HICAZ).forEach((segment) => {
+                result.push(...parseCamt052(segment.bookedTransactions || ""));
+            });
+            return result;
+        }, [] as Statement[]);
     }
 
     /**
@@ -577,7 +583,6 @@ export abstract class Client {
         submission: CreditTransferSubmission,
     ): Promise<CreditTransferSubmission> {
         const dialog = this.createDialog(savedDialog);
-        dialog.msgNo = dialog.msgNo + 1;
         const version = dialog.hktanVersion >= 7 ? 7 : dialog.hktanVersion;
         const segments: Segment<any>[] = [
             new HKTAN({
@@ -605,7 +610,6 @@ export abstract class Client {
         submission: DirectDebitSubmission,
     ): Promise<DirectDebitSubmission> {
         const dialog = this.createDialog(savedDialog);
-        dialog.msgNo = dialog.msgNo + 1;
         const version = dialog.hktanVersion >= 7 ? 7 : dialog.hktanVersion;
         const segments: Segment<any>[] = [
             new HKTAN({
