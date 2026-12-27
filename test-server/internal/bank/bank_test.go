@@ -169,6 +169,33 @@ func TestStrictPushLogin(t *testing.T) {
 	k.send("HKSPA:#:1").want("9800")
 }
 
+// Auch eine mit Fehlercode beantwortete Nachricht verbraucht ihre Nummer.
+func TestFaultConsumesMessageNumber(t *testing.T) {
+	for _, strict := range []bool{true, false} {
+		b, _ := newBank(t)
+		s := b.cfg.scenario("ohne-tan")
+		s.StrictMessageNumbers = strict
+		s.Faults = []Fault{{On: "HKSPA", Times: 1, Code: "9010", Message: "Verarbeitung nicht möglich"}}
+		k := newKunde(t, b, "ohne-tan")
+		k.init().want("0020")
+		k.send("HKSPA:#:1").want("9010")
+		k.send("HKSPA:#:1").want("0020")
+		if h := b.hintsForTest(); h != "" {
+			t.Errorf("strict=%v, unerwartete Hinweise: %s", strict, h)
+		}
+	}
+
+	// Eine falsche Nummer wird auch dann abgelehnt, wenn eine Störung greift.
+	b, _ := newBank(t)
+	s := b.cfg.scenario("ohne-tan")
+	s.StrictMessageNumbers = true
+	s.Faults = []Fault{{On: "HKSPA", Code: "9010", Message: "Verarbeitung nicht möglich"}}
+	k := newKunde(t, b, "ohne-tan")
+	k.init().want("0020")
+	k.msg--
+	k.send("HKSPA:#:1").want("9800", "9120")
+}
+
 func TestHitansFieldCounts(t *testing.T) {
 	b, _ := newBank(t)
 	for layout, fields := range map[string]int{HitansSpec: 26, HitansLegacy: 21} {

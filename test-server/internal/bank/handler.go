@@ -191,6 +191,10 @@ func (b *Bank) Handle(scenarioID string, raw []byte) Result {
 		delete(b.dialogs, q.dialogID)
 		return finish(res)
 	}
+	// Auch eine Nachricht, die gleich mit einem Fehlercode beantwortet wird, verbraucht ihre Nummer.
+	if d != nil && d.user == user && !b.acceptMessageNo(q, r, d) {
+		return finish(res)
+	}
 	if fault != nil {
 		r.global = []ret{{fault.Code, fault.Message, nil}}
 		if fault.EndDialog {
@@ -344,16 +348,21 @@ func (b *Bank) pickMethod(q *request, r *reply, s *Scenario) *TanMethod {
 	return m
 }
 
-func (b *Bank) continueDialog(q *request, r *reply, d *dialog) {
+// acceptMessageNo prüft und verbraucht die Nachrichtennummer. Liefert false, wenn der Dialog deshalb abgebrochen wurde.
+func (b *Bank) acceptMessageNo(q *request, r *reply, d *dialog) bool {
 	if want := d.lastMsg + 1; q.msgNo != want {
 		r.hint("Nachrichtennummer %d empfangen, erwartet war %d. Laut Spezifikation lehnt die Bank das ab", q.msgNo, want)
 		if d.scenario.StrictMessageNumbers {
 			r.global = []ret{{"9800", "Abgebrochen", nil}, {"9120", "Nicht erwartet: Nachrichtennummer falsch", nil}}
 			delete(b.dialogs, d.id)
-			return
+			return false
 		}
 	}
 	d.lastMsg = q.msgNo
+	return true
+}
+
+func (b *Bank) continueDialog(q *request, r *reply, d *dialog) {
 	if end := q.find("HKEND"); end != nil {
 		r.add(end.No, "0100", "Dialog beendet")
 		delete(b.dialogs, d.id)
