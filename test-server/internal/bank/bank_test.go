@@ -355,3 +355,25 @@ func TestConfigFile(t *testing.T) {
 		}
 	}
 }
+
+func TestTanMediaWithoutLoginApproval(t *testing.T) {
+	b, _ := newBank(t)
+	k := newKunde(t, b, "push-login")
+	k.send("HKIDN:3:2+280:12345678+max+SYS1+1", "HKVVB:4:3+42+1+0+test+1", "HKTAN:5:7+4+HKTAB").want("3076")
+	media := k.send("HKTAB:3:5+0+A").want("0020").find("HITAB")
+	if media == nil || media.Text(1, 12) != "" || media.Text(1, 13) != "Handy von Max" {
+		t.Fatalf("HITAB falsch: %+v", media)
+	}
+	// Der Dialog ist nicht freigegeben, andere Aufträge bleiben gesperrt.
+	k.send("HKSPA:3:1").want("9120")
+}
+
+func TestParametersOnlyWhenOutdated(t *testing.T) {
+	for versions, want := range map[string][2]bool{"42+1": {false, false}, "41+1": {true, false}, "42+0": {false, true}, "0+0": {true, true}} {
+		b, _ := newBank(t)
+		a := newKunde(t, b, "ohne-tan").send("HKIDN:3:2+280:12345678+max+SYS1+1", "HKVVB:4:3+"+versions+"+0+test+1")
+		if got := [2]bool{a.find("HIBPA") != nil, a.find("HIUPA") != nil}; got != want {
+			t.Errorf("%s: BPD/UPD %v, erwartet %v", versions, got, want)
+		}
+	}
+}

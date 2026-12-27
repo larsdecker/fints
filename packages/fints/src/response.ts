@@ -133,11 +133,19 @@ export class Response {
     }
 
     /**
+     * The security functions of the TAN methods the user is allowed to use.
+     * `undefined` if the response does not contain them.
+     */
+    public get allowedTanMethodIds(): string[] | undefined {
+        const hirms = this.findSegments(HIRMS).find((segment) => segment.returnValues.has("3920"));
+        return hirms?.returnValues.get("3920").parameters;
+    }
+
+    /**
      * Will assemble a list of all supported TAN methods.
      */
     public get supportedTanMethods(): TanMethod[] {
-        const hirms = this.findSegments(HIRMS).find((segment) => segment.returnValues.has("3920"));
-        const securityFunctions = hirms.returnValues.get("3920").parameters;
+        const securityFunctions = this.allowedTanMethodIds ?? [];
         const tanSegments = this.findSegments(HITANS);
         return tanSegments.reduce((result, segment) => {
             segment.tanMethods.forEach((tanMethod) => {
@@ -153,7 +161,7 @@ export class Response {
      * Will assemble a list of all supported SEPA pain-message formats.
      */
     public get painFormats(): string[] {
-        return this.findSegment(HISPAS).painFormats;
+        return this.findSegment(HISPAS)?.painFormats ?? [];
     }
 
     /**

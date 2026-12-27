@@ -494,6 +494,30 @@ export interface BankCapabilities {
 }
 
 /**
+ * A TAN medium registered at the bank, e.g. a mobile phone or a card.
+ */
+export interface TanMedium {
+    /**
+     * The name to pass as `tanMedium` to the client.
+     */
+    name?: string;
+    /**
+     * L: TAN list, G: TAN generator, M: mobile phone, S: secoder, B: bilaterally agreed (e.g. banking app)
+     */
+    mediumClass: string;
+    isActive: boolean;
+    /**
+     * The security function of the TAN method this medium belongs to. Only provided for bilaterally agreed methods.
+     */
+    securityFunction?: string;
+    /**
+     * Usually obfuscated by the bank.
+     */
+    phoneNumber?: string;
+    cardNumber?: string;
+}
+
+/**
  * A connection used in the client to contact the server.
  */
 export interface Connection {

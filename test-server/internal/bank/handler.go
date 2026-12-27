@@ -302,6 +302,9 @@ func (b *Bank) openDialog(q *request, r *reply, user *User, s *Scenario) *dialog
 	if vvb.Get(0, 0) != strconv.Itoa(bpdVersion) || syn != nil {
 		r.add(vvb.No, "3050", "BPD nicht mehr aktuell, aktuelle Version enthalten")
 		r.data = append(r.data, b.bpd(d, vvb.No)...)
+	}
+	if vvb.Get(1, 0) != strconv.Itoa(updVersion) || syn != nil {
+		r.add(vvb.No, "3050", "UPD nicht mehr aktuell, aktuelle Version enthalten")
 		r.data = append(r.data, b.upd(d, vvb.No)...)
 	}
 	r.add(vvb.No, "3920", "Zugelassene Zwei-Schritt-Verfahren für den Benutzer", b.secFuncs(s)...)
@@ -312,6 +315,11 @@ func (b *Bank) openDialog(q *request, r *reply, user *User, s *Scenario) *dialog
 		return d // reiner Synchronisierungsdialog, Aufträge sind darin nicht erlaubt
 	}
 	switch {
+	case s.needsTan("login") && tan != nil && tan.Text(1, 0) == "HKTAB":
+		// Ohne TAN-Medium ist keine Freigabe möglich, daher ist dieser Dialog nur für HKTAB davon befreit (B.4.3.1.3).
+		d.mediaOnly = true
+		r.add(tan.No, "3076", "Keine starke Authentifizierung erforderlich")
+		r.data = append(r.data, hitan(tan, "4", "noref", "nochallenge", nil))
 	case !s.needsTan("login"):
 		d.loggedIn = true
 		if tan != nil {
@@ -377,7 +385,7 @@ func (b *Bank) continueDialog(q *request, r *reply, d *dialog) {
 		if seg.Type == "HKTAN" {
 			continue
 		}
-		if !d.loggedIn {
+		if !d.loggedIn && !(d.mediaOnly && seg.Type == "HKTAB") {
 			r.add(seg.No, "9120", "Nicht erwartet: Der Login ist noch nicht freigegeben")
 			continue
 		}

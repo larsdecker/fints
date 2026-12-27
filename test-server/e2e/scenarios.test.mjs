@@ -274,3 +274,64 @@ test("Umlaute in Überweisungen kommen als gültiges UTF-8 an", async () => {
     assert.equal(booked.name, "Jörg Müller");
     assert.equal(booked.reference.text, "Grüße");
 });
+
+function record(c) {
+    const requests = [];
+    const send = c.connection.send.bind(c.connection);
+    c.connection.send = (request) => {
+        requests.push(request.segments.map((s) => s.type).join("+"));
+        return send(request);
+    };
+    return requests;
+}
+
+test("Sitzung: ein zweiter Client arbeitet ohne Synchronisierung mit derselben System-ID weiter", async () => {
+    const first = client("ohne-tan");
+    const [giro] = await first.accounts();
+    const stored = JSON.stringify(first.session);
+    assert.ok(!stored.includes('12345"'), "Die PIN darf nicht in der Sitzung stehen");
+
+    const second = client("ohne-tan", { session: JSON.parse(stored) });
+    const requests = record(second);
+    assert.equal((await second.balance(giro)).bookedBalance, 3482.17);
+    assert.deepEqual(await second.accounts(), await first.accounts());
+    assert.ok(!requests.some((r) => r.includes("HKSYN")), requests.join(", "));
+    assert.equal(second.session.systemId, first.session.systemId);
+});
+
+test("Sitzung: veraltete Bankdaten werden beim nächsten Login ersetzt", async () => {
+    const old = client("ohne-tan");
+    await old.accounts();
+    const session = old.session;
+    Object.assign(session, { bpdVersion: 1, updVersion: 0, accounts: [] });
+    session.parameters.hikazsVersion = 5;
+    const c = client("ohne-tan", { session });
+    const accounts = await c.accounts();
+    assert.equal(c.session.bpdVersion, 42);
+    assert.equal(c.session.parameters.hikazsVersion, 7);
+    assert.ok(accounts[0].accountOwnerName);
+});
+
+test("Sitzung: bleibt nach einem Login mit Push nutzbar", async () => {
+    const c = client("push-login-auto");
+    const err = await tanError(c.accounts());
+    await c.handleDecoupledTanChallenge(err);
+    await c.accounts(err.dialog);
+    const next = client("push-login-auto", { session: JSON.parse(JSON.stringify(c.session)) });
+    const requests = record(next);
+    const again = await tanError(next.accounts());
+    assert.deepEqual(requests, ["HKIDN+HKVVB+HKTAN"]);
+    await next.handleDecoupledTanChallenge(again);
+    assert.equal((await next.accounts(again.dialog)).length, 3);
+});
+
+test("TAN-Medien und TAN-Verfahren lassen sich ohne Freigabe abfragen", async () => {
+    const c = client("streng");
+    assert.deepEqual(
+        (await c.tanMethods()).map((m) => m.securityFunction),
+        (await c.tanMedia()).length === 2 ? c.session.allowedTanMethodIds : [],
+    );
+    const [push] = await c.tanMedia();
+    assert.deepEqual([push.name, push.mediumClass, push.isActive], ["Handy von Max", "B", true]);
+    assert.equal(push.securityFunction, c.session.allowedTanMethodIds[0]);
+});

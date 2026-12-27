@@ -15,6 +15,7 @@ export * from "./request";
 export * from "./response";
 export * from "./return-value";
 export * from "./segments";
+export * from "./session";
 export * from "./tan-method";
 export * from "./types";
 export * from "./utils";

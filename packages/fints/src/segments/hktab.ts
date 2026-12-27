@@ -3,8 +3,9 @@ import { Format } from "../format";
 
 export class HKTABProps {
     public segNo: number;
-    public tanClass: string;
-    public mode: number;
+    public version?: number;
+    public tanClass?: string;
+    public mode?: number;
 }
 
 /**

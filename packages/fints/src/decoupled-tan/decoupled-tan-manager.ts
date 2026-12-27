@@ -334,6 +334,9 @@ export class DecoupledTanManager {
         // Keep dialog state in sync (dialog.send() is not used here to avoid TanRequiredError on 0030)
         this.dialog.dialogId = response.dialogId;
         this.dialog.msgNo++;
+        if (response instanceof Response && response.success) {
+            this.dialog.updateParameters(response);
+        }
 
         return response;
     }

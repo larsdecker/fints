@@ -15,6 +15,7 @@ import (
 
 const (
 	bpdVersion  = 42
+	updVersion  = 1
 	pain001     = "urn:iso:std:iso:20022:tech:xsd:pain.001.001.03"
 	pain008     = "urn:iso:std:iso:20022:tech:xsd:pain.008.001.02"
 	camt052     = "urn:iso:std:iso:20022:tech:xsd:camt.052.001.08"
@@ -66,7 +67,7 @@ func (b *Bank) bpd(d *dialog, ref int) []wire.Out {
 // upd baut die Userparameterdaten.
 func (b *Bank) upd(d *dialog, ref int) []wire.Out {
 	u := d.user
-	out := []wire.Out{{Type: "HIUPA", Version: 4, Ref: ref, Groups: []string{wire.T(u.Login), "1", "0", wire.T(u.Name)}}}
+	out := []wire.Out{{Type: "HIUPA", Version: 4, Ref: ref, Groups: []string{wire.T(u.Login), strconv.Itoa(updVersion), "0", wire.T(u.Name)}}}
 	for _, l := range b.accounts[u.Login] {
 		limit := ""
 		if l.CreditLimit > 0 {
@@ -75,7 +76,7 @@ func (b *Bank) upd(d *dialog, ref int) []wire.Out {
 		groups := []string{b.ktv(l), l.IBAN, wire.T(u.Login), strconv.Itoa(l.Type), l.Currency, wire.T(u.Name), "", wire.T(l.Product), limit}
 		var types []string
 		for typ, op := range operations {
-			if !contains(d.scenario.Disable, typ) && (op.depot == l.isDepot() || typ == "HKSPA") {
+			if typ != "HKTAB" && !contains(d.scenario.Disable, typ) && (op.depot == l.isDepot() || typ == "HKSPA") {
 				types = append(types, typ)
 			}
 		}

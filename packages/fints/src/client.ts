@@ -23,6 +23,8 @@ import {
     HKPAE,
     HKCSE,
     HICSE,
+    HKTAB,
+    HITAB,
 } from "./segments";
 import { parseCamt052 } from "./camt052-parser";
 import { Request } from "./request";
@@ -40,6 +42,7 @@ import {
     ScheduledCreditTransferRequest,
     ScheduledCreditTransferSubmission,
     BankCapabilities,
+    TanMedium,
 } from "./types";
 import { read } from "mt940-js";
 import { parse86Structured } from "./mt940-86-structured";
@@ -54,6 +57,7 @@ import {
 } from "./pain";
 import { TanRequiredError } from "./errors/tan-required-error";
 import { HITAN } from "./segments/hitan";
+import { TanMethod } from "./tan-method";
 
 /**
  * An abstract class for communicating with a fints server.
@@ -82,17 +86,63 @@ export abstract class Client {
     }
 
     /**
+     * Make sure the parameters of the bank are known before a dialog is initialized.
+     */
+    private async synchronizeDialog(dialog: Dialog): Promise<void> {
+        if (!dialog.isSynchronized) {
+            await dialog.sync();
+        }
+    }
+
+    /**
+     * Fetch the TAN methods the user can choose from. Pass the `securityFunction` of the desired one as `tanMethodId`.
+     */
+    public async tanMethods(): Promise<TanMethod[]> {
+        const dialog = this.createDialog();
+        await this.synchronizeDialog(dialog);
+        return dialog.tanMethods;
+    }
+
+    /**
+     * Fetch the TAN media (e.g. mobile phones) registered at the bank. Pass the `name` of the desired one as `tanMedium`.
+     *
+     * Banks usually answer without requesting a TAN, as the medium needs to be known before a TAN can be requested.
+     *
+     * @param existingDialog Optionally reuse an already authenticated dialog instance.
+     */
+    public async tanMedia(existingDialog?: Dialog): Promise<TanMedium[]> {
+        const dialog = existingDialog ?? this.createDialog();
+        if (!existingDialog) {
+            await this.synchronizeDialog(dialog);
+        }
+        if (!dialog.hktabVersion) {
+            throw new Error("Querying the TAN media (HKTAB) is not supported by this bank.");
+        }
+        if (!existingDialog) {
+            await dialog.init("HKTAB");
+        }
+        const response = await dialog.send(
+            this.createRequest(dialog, [new HKTAB({ segNo: 3, version: dialog.hktabVersion })]),
+        );
+        if (!existingDialog) {
+            await dialog.end();
+        }
+        return response.findSegments(HITAB).flatMap((segment) => segment.tanMedia);
+    }
+
+    /**
      * Retrieve the capabilities of the bank by performing a synchronisation request.
      *
      * The capabilities are derived from the parameter segments the bank advertises during
      * the initial sync dialog (e.g. HIKAZS, HISALS, HIWPDS, HICCSS, HIDSES, …).
      * No additional authentication beyond the configured credentials is required.
+     * The bank is not contacted if the parameters are already known from an earlier dialog.
      *
      * @return An object describing what operations this bank supports.
      */
     public async capabilities(): Promise<BankCapabilities> {
         const dialog = this.createDialog();
-        await dialog.sync();
+        await this.synchronizeDialog(dialog);
         return dialog.capabilities;
     }
 
@@ -106,7 +156,7 @@ export abstract class Client {
         const dialog = existingDialog ?? this.createDialog();
         const shouldInitializeDialog = !existingDialog;
         if (shouldInitializeDialog) {
-            await dialog.sync();
+            await this.synchronizeDialog(dialog);
             await dialog.init();
         }
         const response = await dialog.send(this.createRequest(dialog, [new HKSPA({ segNo: 3 })]));
@@ -142,7 +192,7 @@ export abstract class Client {
         const dialog = existingDialog ?? this.createDialog();
         const shouldInitializeDialog = !existingDialog;
         if (shouldInitializeDialog) {
-            await dialog.sync();
+            await this.synchronizeDialog(dialog);
             await dialog.init();
         }
         let touchdowns: Map<string, string>;
@@ -200,7 +250,7 @@ export abstract class Client {
         const dialog = existingDialog ?? this.createDialog();
         const shouldInitializeDialog = !existingDialog;
         if (shouldInitializeDialog) {
-            await dialog.sync();
+            await this.synchronizeDialog(dialog);
         }
         if (!dialog.hiwpdsVersion) {
             throw new Error("Holdings are not supported by this bank.");
@@ -263,7 +313,7 @@ export abstract class Client {
         const dialog = existingDialog ?? this.createDialog();
         const shouldInitializeDialog = !existingDialog;
         if (shouldInitializeDialog) {
-            await dialog.sync();
+            await this.synchronizeDialog(dialog);
             await dialog.init();
         }
         // Prefer HKCAZ (CAMT) when bank doesn't support HKKAZ (MT940)
@@ -466,7 +516,7 @@ export abstract class Client {
         const dialog = existingDialog ?? this.createDialog();
         const shouldInitializeDialog = !existingDialog;
         if (shouldInitializeDialog) {
-            await dialog.sync();
+            await this.synchronizeDialog(dialog);
             await dialog.init();
         }
         let touchdowns: Map<string, string>;
@@ -504,7 +554,7 @@ export abstract class Client {
     ): Promise<CreditTransferSubmission> {
         validateCreditTransfer(request, account);
         const dialog = this.createDialog();
-        await dialog.sync();
+        await this.synchronizeDialog(dialog);
         await dialog.init();
         const descriptor = selectPain001Descriptor(dialog.painFormats);
         const submission = buildCreditTransferSubmission(request, account, descriptor);
@@ -549,7 +599,7 @@ export abstract class Client {
     public async directDebit(account: SEPAAccount, request: DirectDebitRequest): Promise<DirectDebitSubmission> {
         validateDirectDebit(request, account);
         const dialog = this.createDialog();
-        await dialog.sync();
+        await this.synchronizeDialog(dialog);
         await dialog.init();
         const descriptor = selectPain008Descriptor(dialog.painFormats);
         const submission = buildDirectDebitSubmission(request, account, descriptor);
@@ -663,7 +713,7 @@ export abstract class Client {
         const dialog = existingDialog ?? this.createDialog();
         const shouldInitializeDialog = !existingDialog;
         if (shouldInitializeDialog) {
-            await dialog.sync();
+            await this.synchronizeDialog(dialog);
             await dialog.init();
         }
         const segments: Segment<any>[] = [new HKPAE({ segNo: 3, version: 3, newPin })];
@@ -742,9 +792,8 @@ export abstract class Client {
     ): Promise<ScheduledCreditTransferSubmission> {
         validateCreditTransfer(request, account);
         const dialog = this.createDialog();
-        await dialog.sync();
+        await this.synchronizeDialog(dialog);
         if (!dialog.supportsScheduledCreditTransfer) {
-            await dialog.end();
             throw new Error("Scheduled credit transfers (HKCSE) are not supported by this bank.");
         }
         await dialog.init();

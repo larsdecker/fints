@@ -106,7 +106,9 @@ Die ID einer Freigabe ist `error.transactionReference` im Client.
 ## Umfang und Abweichungen von der Spezifikation
 
 Unterstützt: Synchronisierung, Dialog, `HKTAN` 6/7 (Prozess 4, 2, S), `HKSPA`, `HKSAL`, `HKKAZ`, `HKCAZ`, `HKCDB`, `HKWPD`,
-`HKCCS`, `HKDSE`. Nicht enthalten: FinTS 4.1, HBCI mit Schlüsseln, Namensabgleich (VOP), Mehrfach-TAN, TAN-Medien (`HKTAB`).
+`HKCCS`, `HKDSE`, `HKTAB`. Nicht enthalten: FinTS 4.1, HBCI mit Schlüsseln, Namensabgleich (VOP), Mehrfach-TAN.
+
+BPD und UPD schickt der Server nur mit, wenn die Versionen in `HKVVB` veraltet sind oder synchronisiert wird.
 
 Grundlage sind die Dokumente von <https://www.fints.org/de/spezifikation>. Bewusste Abweichungen, die das Szenario
 `streng` nicht hat:

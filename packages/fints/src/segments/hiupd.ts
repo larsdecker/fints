@@ -25,8 +25,8 @@ export class HIUPD extends SegmentClass(HIUPDProps) {
             [], // [accountCurrency]
             [accountOwnerName1], // [accountOwnerName1]
             [], // [accountOwnerName2]
-            [accountName],
-            [, limitValue], // [limitType, limitValue, limitCurrency]
+            [accountName] = [],
+            [, limitValue] = [], // [limitType, limitValue, limitCurrency]
             // ...other parameters
         ] = input;
         this.account = { accountNumber, iban, accountOwnerName1, accountName, limitValue };

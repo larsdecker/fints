@@ -43,6 +43,7 @@ type dialog struct {
 	user       *User
 	scenario   *Scenario
 	loggedIn   bool
+	mediaOnly  bool // ohne Freigabe geöffnet, nur HKTAB ist erlaubt
 	login      *Challenge
 	lastMsg    int
 	systemID   string

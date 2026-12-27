@@ -168,6 +168,7 @@ const client = new PinTanClient({
     retryDelay: 2000, // ms, default 1000
     tanMethodId: "923", // security function of the TAN method, default: first one allowed by the bank
     tanMedium: "My phone", // name of the TAN medium, if the bank asks for one
+    session: storedSession, // see "Reusing a Session"
     debug: true, // logs XML – disable in production
 });
 ```
@@ -198,6 +199,30 @@ const client = new FinTS4Client({
     },
 });
 ```
+
+## Reusing a Session (FinTS 3.0)
+
+A client synchronizes with the bank once and reuses the result for all further calls. Store the session to also reuse it
+in later clients. The bank then recognizes them as the same system, which may save TAN requests as well:
+
+```typescript
+const client = new PinTanClient({ ...config, session: stored ? JSON.parse(stored) : undefined });
+const accounts = await client.accounts();
+stored = JSON.stringify(client.session); // the bank may have updated it
+```
+
+The session contains no PIN, but the username and account numbers, so protect it accordingly. It is only valid for the
+same `blz` and `name`. If the bank rejects it (e.g. after months without use), call `await client.synchronize()` to
+obtain a new one. This is not done automatically, as repeated logins may lock the account.
+
+## Choosing the TAN Method and Medium (FinTS 3.0)
+
+```typescript
+const methods = await client.tanMethods(); // pass `securityFunction` as `tanMethodId`
+const media = await client.tanMedia(); // pass `name` as `tanMedium`, e.g. for the active ones (`isActive`)
+```
+
+`tanMedia()` throws an error if the bank does not support the query (`HKTAB`).
 
 ## Error Handling
 
