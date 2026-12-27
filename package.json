@@ -3,7 +3,9 @@
         "lint": "eslint . --ext .ts,.tsx",
         "lint:fix": "eslint . --ext .ts,.tsx --fix",
         "format": "prettier --write \"**/*.{ts,tsx,json,md}\"",
-        "build": "lerna run build --stream"
+        "build": "yarn workspace fints-lib build && yarn workspace fints-lib-cli build",
+        "test": "yarn workspace fints-lib test && yarn workspace fints-lib-cli test",
+        "clean": "yarn workspace fints-lib run clean && yarn workspace fints-lib-cli run clean"
     },
     "workspaces": [
         "packages/*"
@@ -16,8 +18,6 @@
         "eslint": "^9.39.4",
         "eslint-config-prettier": "^10.1.8",
         "eslint-plugin-prettier": "^5.5.5",
-        "lerna": "^9.0.7",
-        "node-gyp": "^12.3.0",
         "prettier": "^3.8.3",
         "typescript": "^5.9.3"
     },

@@ -658,7 +658,7 @@ for (const account of accounts) {
 
 ## Packages
 
-This library is maintained in a [monorepo using lerna](https://lernajs.io/). These packages are included:
+This library is maintained in a monorepo using [Yarn workspaces](https://classic.yarnpkg.com/lang/en/docs/workspaces/). These packages are included:
 
 - [fints-lib](packages/fints) - Core library (Take a look for library usage instructions.)
 - [fints-lib-cli](packages/fints-cli) - Command line interface (Take a look for CLI usage instructions.)

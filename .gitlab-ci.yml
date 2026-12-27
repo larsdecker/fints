@@ -13,8 +13,6 @@ build:
   before_script:
     - apt-get update -qq
     - apt-get install make git -qq
-    - yarn global add lerna
-    - lerna bootstrap
   stage: build
   script:
     - make build
@@ -27,8 +25,6 @@ test:
   before_script:
     - apt-get update -qq
     - apt-get install make git -qq
-    - yarn global add lerna
-    - lerna bootstrap
   stage: test
   script:
     - make test
@@ -42,8 +38,6 @@ lint:
   before_script:
     - apt-get update -qq
     - apt-get install make git -qq
-    - yarn global add lerna
-    - lerna bootstrap
   stage: test
   script:
     - make lint
