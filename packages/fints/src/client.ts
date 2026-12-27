@@ -711,7 +711,6 @@ export abstract class Client {
         newPin: string,
     ): Promise<void> {
         const dialog = this.createDialog(savedDialog);
-        dialog.msgNo = dialog.msgNo + 1;
         const version = dialog.hktanVersion >= 7 ? 7 : dialog.hktanVersion;
         const segments: Segment<any>[] = [
             new HKTAN({
@@ -806,7 +805,6 @@ export abstract class Client {
         submission: ScheduledCreditTransferSubmission,
     ): Promise<ScheduledCreditTransferSubmission> {
         const dialog = this.createDialog(savedDialog);
-        dialog.msgNo = dialog.msgNo + 1;
         const version = dialog.hktanVersion >= 7 ? 7 : dialog.hktanVersion;
         const segments: Segment<any>[] = [
             new HKTAN({

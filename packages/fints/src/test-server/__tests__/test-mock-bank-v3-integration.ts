@@ -757,6 +757,20 @@ describe("FinTS 3.0 Integration: Mock Bank Server", () => {
             await expect(client.accounts()).resolves.not.toHaveLength(0);
         });
 
+        it("completeChangePin() continues the message numbering of the dialog", async () => {
+            const error = await changePinExpectingTan();
+            const send = jest.spyOn(server, "send");
+            const { msgNo } = error.dialog;
+            // The HKPAE request has already consumed its message number
+            expect(msgNo).toBe(Number(/\+(\d+)'$/.exec(pinChangeRequest())[1]) + 1);
+            await client.completeChangePin(error.dialog, error.transactionReference, TEST_TAN, "newpin99");
+            expect(send.mock.calls.map(([request]) => request.msgNo)).toEqual([msgNo, msgNo + 1]);
+        });
+
+        function pinChangeRequest(): string {
+            return server.requestLog.find((entry) => entry.includes("HKPAE:"));
+        }
+
         it("completeChangePin() keeps the old PIN if the TAN is wrong", async () => {
             const error = await changePinExpectingTan();
             await expect(
@@ -797,6 +811,18 @@ describe("FinTS 3.0 Integration: Mock Bank Server", () => {
                 url: "https://mock.bank.de/fints",
             });
             (client as any).connection = server;
+        });
+
+        it("completeScheduledCreditTransfer() continues the message numbering of the dialog", async () => {
+            const dialog = client.createDialog();
+            await dialog.sync();
+            await dialog.init();
+            const { msgNo } = dialog;
+            const send = jest.spyOn(server, "send").mockRejectedValueOnce(new Error("stop"));
+            await expect(client.completeScheduledCreditTransfer(dialog, "ref", "123456", {} as any)).rejects.toThrow(
+                "stop",
+            );
+            expect(send.mock.calls[0][0].msgNo).toBe(msgNo);
         });
 
         it("submits a scheduled credit transfer and returns submission with taskId", async () => {

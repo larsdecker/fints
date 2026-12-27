@@ -40,6 +40,17 @@ describe("HKCSE (Scheduled SEPA Credit Transfer Request Segment)", () => {
         expect(str).toContain(testAccount.bic);
     });
 
+    it("encodes the pain message as UTF-8 and declares its length in bytes", () => {
+        const segment = new HKCSE({
+            segNo: 3,
+            version: 1,
+            account: testAccount,
+            painDescriptor: "urn:iso:std:iso:20022:tech:xsd:pain.001.003.03",
+            painMessage: "<Nm>Müller</Nm>",
+        });
+        expect(segment.toString()).toContain("@16@<Nm>M\u00c3\u00bcller</Nm>");
+    });
+
     it("includes the pain descriptor", () => {
         const descriptor = "urn:iso:std:iso:20022:tech:xsd:pain.001.003.03";
         const segment = new HKCSE({
