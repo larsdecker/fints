@@ -89,3 +89,27 @@ describe("HISAL debit mark", () => {
         expect(parse("D:0,", "C:0,").bookedBalance).toBe(0);
     });
 });
+
+describe("HISAL without a booked balance", () => {
+    const start = "HISAL:5:7:3+DE02120300000000202051+Giro-Plus";
+
+    test.each([
+        ["the segment ends before the booked balance", `${start}+EUR'`],
+        ["the segment ends before the currency", `${start}'`],
+        ["the booked balance is empty", `${start}+EUR+'`],
+        ["the amount is empty", `${start}+EUR+C::EUR:20190118'`],
+    ])("does not fail or report zero if %s", (_, serialized) => {
+        const segment = new HISAL(serialized);
+        expect(segment.account.iban).toBe("DE02120300000000202051");
+        expect(segment.bookedBalance).toBeUndefined();
+        expect(segment.pendingBalance).toBeUndefined();
+    });
+
+    test("still reads the following balances", () => {
+        const segment = new HISAL(`${start}+EUR++D:23,02:EUR:20190118+:EUR+0,:EUR'`);
+        expect(segment.bookedBalance).toBeUndefined();
+        expect(segment.pendingBalance).toBe(-23.02);
+        expect(segment.creditLimit).toBeUndefined();
+        expect(segment.availableBalance).toBe(0);
+    });
+});
