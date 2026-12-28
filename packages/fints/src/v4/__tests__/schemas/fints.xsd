@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    <xs:import namespace="http://www.fints.org/spec/xmlschema/4.1.1/types" schemaLocation="types.xsd"/>
+    <xs:import namespace="http://www.fints.org/spec/xmlschema/4.1.1/messages" schemaLocation="messages.xsd"/>
+    <xs:import namespace="http://www.fints.org/spec/xmlschema/4.1.1/admintransactions" schemaLocation="admintransactions.xsd"/>
+    <xs:import namespace="http://www.fints.org/spec/xmlschema/4.1.1/transactions" schemaLocation="transactions.xsd"/>
+</xs:schema>

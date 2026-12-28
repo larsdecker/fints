@@ -1,0 +1,229 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+Derived from the figures and descriptions of the FinTS 4.1 specification, as its official schemas are not public.
+Only covers the parts used by the library. [Syntax] III.7.8 and [PINTAN] II.10.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+    xmlns:t="http://www.fints.org/spec/xmlschema/4.1.1/types"
+    xmlns:m="http://www.fints.org/spec/xmlschema/4.1.1/messages"
+    xmlns:a="http://www.fints.org/spec/xmlschema/4.1.1/admintransactions"
+    xmlns:b="http://www.fints.org/spec/xmlschema/4.1.1/transactions"
+    targetNamespace="http://www.fints.org/spec/xmlschema/4.1.1/admintransactions" elementFormDefault="qualified">
+    <xs:import namespace="http://www.fints.org/spec/xmlschema/4.1.1/types" schemaLocation="types.xsd"/>
+    <xs:import namespace="http://www.fints.org/spec/xmlschema/4.1.1/messages" schemaLocation="messages.xsd"/>
+
+    <xs:element name="DistSigsSubmit_2_Req">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="SignerInfo" minOccurs="0">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:element name="Signer" minOccurs="0" maxOccurs="unbounded">
+                                <xs:complexType>
+                                    <xs:sequence>
+                                        <xs:element name="BankID" type="t:bank"/>
+                                        <xs:element name="UserID" type="t:id"/>
+                                    </xs:sequence>
+                                </xs:complexType>
+                            </xs:element>
+                            <xs:element name="SigsNotComplete" minOccurs="0" type="t:FlagType"/>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+                <xs:element name="TextRef" type="t:an"/>
+                <xs:element name="AddressRef" minOccurs="0" type="t:id"/>
+                <xs:element name="BusinessTransData">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:any namespace="##any" processContents="strict"/>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+                <xs:element name="Version" minOccurs="0" type="t:an"/>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="DistSigsSubmit_2_Resp">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="DistSigsID" type="t:id"/>
+                <xs:element name="TextRef" type="t:an"/>
+                <xs:element name="ResponseData" minOccurs="0">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:any namespace="##any" processContents="strict"/>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="DistSigsSubmit_2_Par">
+        <xs:complexType>
+            <xs:complexContent>
+                <xs:extension base="m:ParameterData">
+                    <xs:sequence>
+                        <xs:element name="DistSigsSubmit_Param">
+                            <xs:complexType>
+                                <xs:sequence>
+                                    <xs:element name="SignerListAllowed" type="t:yn"/>
+                                    <xs:element name="BusinessTransDistSigs" minOccurs="0" maxOccurs="unbounded">
+                                        <xs:complexType>
+                                            <xs:sequence>
+                                                <xs:element name="NamespaceURI" type="t:uri"/>
+                                                <xs:element name="ID" maxOccurs="unbounded" type="t:an"/>
+                                            </xs:sequence>
+                                        </xs:complexType>
+                                    </xs:element>
+                                </xs:sequence>
+                            </xs:complexType>
+                        </xs:element>
+                    </xs:sequence>
+                </xs:extension>
+            </xs:complexContent>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="DistSigsSign_2_Req">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="DistSigsID" type="t:id"/>
+                <xs:element name="BusinessTransData" minOccurs="0">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:any namespace="##any" processContents="strict"/>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+                <xs:element name="SigsNotComplete" minOccurs="0" type="t:FlagType"/>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="DistSigsSign_2_Resp">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:choice>
+                    <xs:element name="SigsComplete" type="t:FlagType"/>
+                    <xs:element name="ResponseData">
+                        <xs:complexType>
+                            <xs:sequence>
+                                <xs:any namespace="##any" processContents="strict"/>
+                            </xs:sequence>
+                        </xs:complexType>
+                    </xs:element>
+                </xs:choice>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="DistSigsSign_2_Par">
+        <xs:complexType>
+            <xs:complexContent>
+                <xs:extension base="m:ParameterData">
+                    <xs:sequence>
+                    </xs:sequence>
+                </xs:extension>
+            </xs:complexContent>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="DisplayTANGeneratorList_5_Req">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="TANMediumType">
+                    <xs:simpleType>
+                        <xs:restriction base="t:code">
+                            <xs:enumeration value="0"/>
+                            <xs:enumeration value="1"/>
+                            <xs:enumeration value="2"/>
+                        </xs:restriction>
+                    </xs:simpleType>
+                </xs:element>
+                <xs:element name="TANMediumClass">
+                    <xs:simpleType>
+                        <xs:restriction base="t:code">
+                            <xs:enumeration value="A"/>
+                            <xs:enumeration value="G"/>
+                            <xs:enumeration value="M"/>
+                            <xs:enumeration value="S"/>
+                        </xs:restriction>
+                    </xs:simpleType>
+                </xs:element>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="DisplayTANGeneratorList_5_Resp">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="TANOption" type="t:code"/>
+                <xs:element name="TANMedium" minOccurs="0" maxOccurs="99">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:element name="TANMediumClass">
+                                <xs:simpleType>
+                                    <xs:restriction base="t:code">
+                                        <xs:enumeration value="G"/>
+                                        <xs:enumeration value="M"/>
+                                        <xs:enumeration value="S"/>
+                                    </xs:restriction>
+                                </xs:simpleType>
+                            </xs:element>
+                            <xs:element name="State">
+                                <xs:simpleType>
+                                    <xs:restriction base="t:code">
+                                        <xs:enumeration value="1"/>
+                                        <xs:enumeration value="2"/>
+                                        <xs:enumeration value="3"/>
+                                        <xs:enumeration value="4"/>
+                                    </xs:restriction>
+                                </xs:simpleType>
+                            </xs:element>
+                            <xs:element name="CardNo" minOccurs="0" type="t:id"/>
+                            <xs:element name="CardNextNo" minOccurs="0" type="t:id"/>
+                            <xs:element name="CardType" minOccurs="0" type="t:num"/>
+                            <xs:element name="OrderingCustAcct" minOccurs="0" type="t:intlacct"/>
+                            <xs:element name="ValidFrom" minOccurs="0" type="t:dat"/>
+                            <xs:element name="ValidTill" minOccurs="0" type="t:dat"/>
+                            <xs:element name="TANMediumName" minOccurs="0">
+                                <xs:simpleType>
+                                    <xs:restriction base="t:an">
+                                        <xs:maxLength value="32"/>
+                                    </xs:restriction>
+                                </xs:simpleType>
+                            </xs:element>
+                            <xs:element name="CoveredMobilePhoneNumber" minOccurs="0">
+                                <xs:simpleType>
+                                    <xs:restriction base="t:an">
+                                        <xs:maxLength value="35"/>
+                                    </xs:restriction>
+                                </xs:simpleType>
+                            </xs:element>
+                            <xs:element name="MobilePhoneNumber" minOccurs="0">
+                                <xs:simpleType>
+                                    <xs:restriction base="t:an">
+                                        <xs:maxLength value="35"/>
+                                    </xs:restriction>
+                                </xs:simpleType>
+                            </xs:element>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="DisplayTANGeneratorList_5_Par">
+        <xs:complexType>
+            <xs:complexContent>
+                <xs:extension base="m:ParameterData">
+                    <xs:sequence>
+                    </xs:sequence>
+                </xs:extension>
+            </xs:complexContent>
+        </xs:complexType>
+    </xs:element>
+</xs:schema>

@@ -1,0 +1,594 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+Derived from the figures and descriptions of the FinTS 4.1 specification, as its official schemas are not public.
+Only covers the parts used by the library. [Messages] III.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+    xmlns:t="http://www.fints.org/spec/xmlschema/4.1.1/types"
+    xmlns:m="http://www.fints.org/spec/xmlschema/4.1.1/messages"
+    xmlns:a="http://www.fints.org/spec/xmlschema/4.1.1/admintransactions"
+    xmlns:b="http://www.fints.org/spec/xmlschema/4.1.1/transactions"
+    targetNamespace="http://www.fints.org/spec/xmlschema/4.1.1/transactions" elementFormDefault="qualified">
+    <xs:import namespace="http://www.fints.org/spec/xmlschema/4.1.1/types" schemaLocation="types.xsd"/>
+    <xs:import namespace="http://www.fints.org/spec/xmlschema/4.1.1/messages" schemaLocation="messages.xsd"/>
+
+    <xs:element name="AcctBal_2_Req">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="OrderingCustIntlAcct" type="t:intlacct"/>
+                <xs:element name="All_Acct" type="t:yn"/>
+                <xs:element name="MaxNo_Entries" minOccurs="0">
+                    <xs:simpleType>
+                        <xs:restriction base="t:num">
+                            <xs:minInclusive value="1"/>
+                            <xs:maxInclusive value="9999"/>
+                        </xs:restriction>
+                    </xs:simpleType>
+                </xs:element>
+                <xs:element name="ScrollRef" minOccurs="0">
+                    <xs:simpleType>
+                        <xs:restriction base="t:an">
+                            <xs:maxLength value="35"/>
+                        </xs:restriction>
+                    </xs:simpleType>
+                </xs:element>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="AcctBal_2_Resp">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="RespRec" minOccurs="1" maxOccurs="999">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:element name="OrderingCustIntlAcct" type="t:intlacct"/>
+                            <xs:element name="AcctName">
+                                <xs:simpleType>
+                                    <xs:restriction base="t:an">
+                                        <xs:maxLength value="30"/>
+                                    </xs:restriction>
+                                </xs:simpleType>
+                            </xs:element>
+                            <xs:element name="AcctCcy" type="t:ccy"/>
+                            <xs:element name="Current_ValutaBal" type="t:bal"/>
+                            <xs:element name="IncludingPendingTrans_Bal" minOccurs="0" type="t:bal"/>
+                            <xs:element name="OverdraftLim" minOccurs="0" type="t:amt"/>
+                            <xs:element name="AvailableFunds" minOccurs="0" type="t:amt"/>
+                            <xs:element name="AlreadyDrawnOn_Amt" minOccurs="0" type="t:amt"/>
+                            <xs:element name="Overdraft" minOccurs="0" type="t:amt"/>
+                            <xs:element name="Booking_Time" minOccurs="0" type="t:timestamp"/>
+                            <xs:element name="MaturityDate" minOccurs="0" type="t:dat"/>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="AcctBal_2_Par">
+        <xs:complexType>
+            <xs:complexContent>
+                <xs:extension base="m:ParameterData">
+                    <xs:sequence>
+                    </xs:sequence>
+                </xs:extension>
+            </xs:complexContent>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="AcctMvmtsSpecifiedPeriodCamt_1_Req">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="OrderingCustIntlAcct" type="t:intlacct"/>
+                <xs:element name="CamtDescriptor" minOccurs="1" maxOccurs="99" type="t:uri"/>
+                <xs:element name="All_Acct" type="t:yn"/>
+                <xs:element name="StartDate" minOccurs="0" type="t:dat"/>
+                <xs:element name="EndDate" minOccurs="0" type="t:dat"/>
+                <xs:element name="MaxNo_Entries" minOccurs="0">
+                    <xs:simpleType>
+                        <xs:restriction base="t:num">
+                            <xs:minInclusive value="1"/>
+                            <xs:maxInclusive value="9999"/>
+                        </xs:restriction>
+                    </xs:simpleType>
+                </xs:element>
+                <xs:element name="ScrollRef" minOccurs="0">
+                    <xs:simpleType>
+                        <xs:restriction base="t:an">
+                            <xs:maxLength value="35"/>
+                        </xs:restriction>
+                    </xs:simpleType>
+                </xs:element>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="AcctMvmtsSpecifiedPeriodCamt_1_Resp">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="RespRec" minOccurs="1" maxOccurs="999">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:element name="OrderingCustIntlAcct" type="t:intlacct"/>
+                            <xs:element name="CamtDescriptor" type="t:uri"/>
+                            <xs:element name="BookedTrans_Camt" maxOccurs="unbounded" type="t:bin"/>
+                            <xs:element name="NonbookedTrans_Camt" minOccurs="0" type="t:bin"/>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="AcctMvmtsSpecifiedPeriodCamt_1_Par">
+        <xs:complexType>
+            <xs:complexContent>
+                <xs:extension base="m:ParameterData">
+                    <xs:sequence>
+                        <xs:element name="AcctMvmtsSpecifiedPeriodCamt_Param">
+                            <xs:complexType>
+                                <xs:sequence>
+                                    <xs:element name="AcctMvmtData_Cutoff">
+                                        <xs:simpleType>
+                                            <xs:restriction base="t:num">
+                                                <xs:minInclusive value="1"/>
+                                                <xs:maxInclusive value="9999"/>
+                                            </xs:restriction>
+                                        </xs:simpleType>
+                                    </xs:element>
+                                    <xs:element name="Max_Entries_Allowed" type="t:yn"/>
+                                    <xs:element name="All_Acct_Allowed" type="t:yn"/>
+                                    <xs:element name="Supported_Camt_DataFormats" minOccurs="1" maxOccurs="99" type="t:uri"/>
+                                </xs:sequence>
+                            </xs:complexType>
+                        </xs:element>
+                    </xs:sequence>
+                </xs:extension>
+            </xs:complexContent>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="AcctMvmtsSpecifiedPeriod_2_Req">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="OrderingCustIntlAcct" type="t:intlacct"/>
+                <xs:element name="All_Acct" type="t:yn"/>
+                <xs:element name="StartDate" minOccurs="0" type="t:dat"/>
+                <xs:element name="EndDate" minOccurs="0" type="t:dat"/>
+                <xs:element name="MaxNo_Entries" minOccurs="0">
+                    <xs:simpleType>
+                        <xs:restriction base="t:num">
+                            <xs:minInclusive value="1"/>
+                            <xs:maxInclusive value="9999"/>
+                        </xs:restriction>
+                    </xs:simpleType>
+                </xs:element>
+                <xs:element name="ScrollRef" minOccurs="0">
+                    <xs:simpleType>
+                        <xs:restriction base="t:an">
+                            <xs:maxLength value="35"/>
+                        </xs:restriction>
+                    </xs:simpleType>
+                </xs:element>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="AcctMvmtsSpecifiedPeriod_2_Resp">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="RespRec" minOccurs="1" maxOccurs="999">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:element name="BookedTrans" type="t:bin"/>
+                            <xs:element name="NonbookedTrans" minOccurs="0" type="t:bin"/>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="AcctMvmtsSpecifiedPeriod_2_Par">
+        <xs:complexType>
+            <xs:complexContent>
+                <xs:extension base="m:ParameterData">
+                    <xs:sequence>
+                        <xs:element name="AcctMvmtsSpecifiedPeriod_Param">
+                            <xs:complexType>
+                                <xs:sequence>
+                                    <xs:element name="AcctMvmtData_Cutoff">
+                                        <xs:simpleType>
+                                            <xs:restriction base="t:num">
+                                                <xs:minInclusive value="1"/>
+                                                <xs:maxInclusive value="9999"/>
+                                            </xs:restriction>
+                                        </xs:simpleType>
+                                    </xs:element>
+                                    <xs:element name="Max_Entries_Allowed" type="t:yn"/>
+                                    <xs:element name="All_Acct_Allowed" type="t:yn"/>
+                                </xs:sequence>
+                            </xs:complexType>
+                        </xs:element>
+                    </xs:sequence>
+                </xs:extension>
+            </xs:complexContent>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="PortfList_1_Req">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="Portf" type="t:acct"/>
+                <xs:element name="PortfolioSecur_List_Ccy" minOccurs="0" type="t:ccy"/>
+                <xs:element name="ExchRateQuality" minOccurs="0">
+                    <xs:simpleType>
+                        <xs:restriction base="t:code">
+                            <xs:enumeration value="1"/>
+                            <xs:enumeration value="2"/>
+                        </xs:restriction>
+                    </xs:simpleType>
+                </xs:element>
+                <xs:element name="MaxNo_Entries" minOccurs="0">
+                    <xs:simpleType>
+                        <xs:restriction base="t:num">
+                            <xs:minInclusive value="1"/>
+                            <xs:maxInclusive value="9999"/>
+                        </xs:restriction>
+                    </xs:simpleType>
+                </xs:element>
+                <xs:element name="ScrollRef" minOccurs="0">
+                    <xs:simpleType>
+                        <xs:restriction base="t:an">
+                            <xs:maxLength value="35"/>
+                        </xs:restriction>
+                    </xs:simpleType>
+                </xs:element>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="PortfList_1_Resp">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="PortfSecurities_List" type="t:bin"/>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="PortfList_1_Par">
+        <xs:complexType>
+            <xs:complexContent>
+                <xs:extension base="m:ParameterData">
+                    <xs:sequence>
+                        <xs:element name="PortfList_Param">
+                            <xs:complexType>
+                                <xs:sequence>
+                                    <xs:element name="Max_Entries_Allowed" type="t:yn"/>
+                                    <xs:element name="PortfolioSecList_CcyAvail" type="t:yn"/>
+                                    <xs:element name="ExchRateQuality_Available" type="t:yn"/>
+                                </xs:sequence>
+                            </xs:complexType>
+                        </xs:element>
+                    </xs:sequence>
+                </xs:extension>
+            </xs:complexContent>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="SEPASingRemitt_1_Req">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="OrderingCustIntlAcct" type="t:intlacct"/>
+                <xs:element name="SEPAPainMsg">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:any namespace="##any" processContents="lax"/>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="SEPASingRemitt_1_Par">
+        <xs:complexType>
+            <xs:complexContent>
+                <xs:extension base="m:ParameterData">
+                    <xs:sequence>
+                        <xs:element name="SEPASingRemitt_Param">
+                            <xs:complexType>
+                                <xs:sequence>
+                                    <xs:any minOccurs="0" maxOccurs="unbounded" namespace="##any" processContents="lax"/>
+                                </xs:sequence>
+                            </xs:complexType>
+                        </xs:element>
+                    </xs:sequence>
+                </xs:extension>
+            </xs:complexContent>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="SubmitPostdatedSEPASingRemitt_1_Req">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="OrderingCustIntlAcct" type="t:intlacct"/>
+                <xs:element name="SEPAPainMsg">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:any namespace="##any" processContents="lax"/>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="SubmitPostdatedSEPASingRemitt_1_Resp">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="OrderID" minOccurs="0">
+                    <xs:simpleType>
+                        <xs:restriction base="t:an">
+                            <xs:maxLength value="99"/>
+                        </xs:restriction>
+                    </xs:simpleType>
+                </xs:element>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="SubmitPostdatedSEPASingRemitt_1_Par">
+        <xs:complexType>
+            <xs:complexContent>
+                <xs:extension base="m:ParameterData">
+                    <xs:sequence>
+                        <xs:element name="SubmitPostdatedSEPASingRemitt_Param">
+                            <xs:complexType>
+                                <xs:sequence>
+                                    <xs:any minOccurs="0" maxOccurs="unbounded" namespace="##any" processContents="lax"/>
+                                </xs:sequence>
+                            </xs:complexType>
+                        </xs:element>
+                    </xs:sequence>
+                </xs:extension>
+            </xs:complexContent>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="SubmitPostdatedSEPASingDirDeb_1_Req">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="OrderingCustIntlAcct" type="t:intlacct"/>
+                <xs:element name="SEPAPainMsg">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:any namespace="##any" processContents="lax"/>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="SubmitPostdatedSEPASingDirDeb_1_Resp">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="OrderID" minOccurs="0">
+                    <xs:simpleType>
+                        <xs:restriction base="t:an">
+                            <xs:maxLength value="99"/>
+                        </xs:restriction>
+                    </xs:simpleType>
+                </xs:element>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="SubmitPostdatedSEPASingDirDeb_1_Par">
+        <xs:complexType>
+            <xs:complexContent>
+                <xs:extension base="m:ParameterData">
+                    <xs:sequence>
+                        <xs:element name="SubmitPostdatedSEPASingDirDeb_Param">
+                            <xs:complexType>
+                                <xs:sequence>
+                                    <xs:any minOccurs="0" maxOccurs="unbounded" namespace="##any" processContents="lax"/>
+                                </xs:sequence>
+                            </xs:complexType>
+                        </xs:element>
+                    </xs:sequence>
+                </xs:extension>
+            </xs:complexContent>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="SubmitPostdatedSEPASingDirDeb_2_Req">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="OrderingCustIntlAcct" type="t:intlacct"/>
+                <xs:element name="SEPAPainMsg">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:any namespace="##any" processContents="lax"/>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="SubmitPostdatedSEPASingDirDeb_2_Resp">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="OrderID" minOccurs="0">
+                    <xs:simpleType>
+                        <xs:restriction base="t:an">
+                            <xs:maxLength value="99"/>
+                        </xs:restriction>
+                    </xs:simpleType>
+                </xs:element>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="SubmitPostdatedSEPASingDirDeb_2_Par">
+        <xs:complexType>
+            <xs:complexContent>
+                <xs:extension base="m:ParameterData">
+                    <xs:sequence>
+                        <xs:element name="SubmitPostdatedSEPASingDirDeb_Param">
+                            <xs:complexType>
+                                <xs:sequence>
+                                    <xs:any minOccurs="0" maxOccurs="unbounded" namespace="##any" processContents="lax"/>
+                                </xs:sequence>
+                            </xs:complexType>
+                        </xs:element>
+                    </xs:sequence>
+                </xs:extension>
+            </xs:complexContent>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="SubmitPostdatedSEPAB2BSingDirDeb_1_Req">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="OrderingCustIntlAcct" type="t:intlacct"/>
+                <xs:element name="SEPAPainMsg">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:any namespace="##any" processContents="lax"/>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="SubmitPostdatedSEPAB2BSingDirDeb_1_Resp">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="OrderID" minOccurs="0">
+                    <xs:simpleType>
+                        <xs:restriction base="t:an">
+                            <xs:maxLength value="99"/>
+                        </xs:restriction>
+                    </xs:simpleType>
+                </xs:element>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="SubmitPostdatedSEPAB2BSingDirDeb_1_Par">
+        <xs:complexType>
+            <xs:complexContent>
+                <xs:extension base="m:ParameterData">
+                    <xs:sequence>
+                        <xs:element name="SubmitPostdatedSEPAB2BSingDirDeb_Param">
+                            <xs:complexType>
+                                <xs:sequence>
+                                    <xs:any minOccurs="0" maxOccurs="unbounded" namespace="##any" processContents="lax"/>
+                                </xs:sequence>
+                            </xs:complexType>
+                        </xs:element>
+                    </xs:sequence>
+                </xs:extension>
+            </xs:complexContent>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="SubmitPostdatedSEPAB2BSingDirDeb_2_Req">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="OrderingCustIntlAcct" type="t:intlacct"/>
+                <xs:element name="SEPAPainMsg">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:any namespace="##any" processContents="lax"/>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="SubmitPostdatedSEPAB2BSingDirDeb_2_Resp">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="OrderID" minOccurs="0">
+                    <xs:simpleType>
+                        <xs:restriction base="t:an">
+                            <xs:maxLength value="99"/>
+                        </xs:restriction>
+                    </xs:simpleType>
+                </xs:element>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="SubmitPostdatedSEPAB2BSingDirDeb_2_Par">
+        <xs:complexType>
+            <xs:complexContent>
+                <xs:extension base="m:ParameterData">
+                    <xs:sequence>
+                        <xs:element name="SubmitPostdatedSEPAB2BSingDirDeb_Param">
+                            <xs:complexType>
+                                <xs:sequence>
+                                    <xs:any minOccurs="0" maxOccurs="unbounded" namespace="##any" processContents="lax"/>
+                                </xs:sequence>
+                            </xs:complexType>
+                        </xs:element>
+                    </xs:sequence>
+                </xs:extension>
+            </xs:complexContent>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="SubmitPostdatedSEPACOR1SingDirDeb_1_Req">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="OrderingCustIntlAcct" type="t:intlacct"/>
+                <xs:element name="SEPAPainMsg">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:any namespace="##any" processContents="lax"/>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="SubmitPostdatedSEPACOR1SingDirDeb_1_Resp">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="OrderID" minOccurs="0">
+                    <xs:simpleType>
+                        <xs:restriction base="t:an">
+                            <xs:maxLength value="99"/>
+                        </xs:restriction>
+                    </xs:simpleType>
+                </xs:element>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="SubmitPostdatedSEPACOR1SingDirDeb_1_Par">
+        <xs:complexType>
+            <xs:complexContent>
+                <xs:extension base="m:ParameterData">
+                    <xs:sequence>
+                        <xs:element name="SubmitPostdatedSEPACOR1SingDirDeb_Param">
+                            <xs:complexType>
+                                <xs:sequence>
+                                    <xs:any minOccurs="0" maxOccurs="unbounded" namespace="##any" processContents="lax"/>
+                                </xs:sequence>
+                            </xs:complexType>
+                        </xs:element>
+                    </xs:sequence>
+                </xs:extension>
+            </xs:complexContent>
+        </xs:complexType>
+    </xs:element>
+</xs:schema>

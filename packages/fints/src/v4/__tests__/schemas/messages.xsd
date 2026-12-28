@@ -1,0 +1,680 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+Derived from the figures and descriptions of the FinTS 4.1 specification, as its official schemas are not public.
+Only covers the parts used by the library. [Syntax] III and IV.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+    xmlns:t="http://www.fints.org/spec/xmlschema/4.1.1/types"
+    xmlns:m="http://www.fints.org/spec/xmlschema/4.1.1/messages"
+    xmlns:a="http://www.fints.org/spec/xmlschema/4.1.1/admintransactions"
+    xmlns:b="http://www.fints.org/spec/xmlschema/4.1.1/transactions"
+    targetNamespace="http://www.fints.org/spec/xmlschema/4.1.1/messages" elementFormDefault="qualified">
+    <xs:import namespace="http://www.fints.org/spec/xmlschema/4.1.1/types" schemaLocation="types.xsd"/>
+
+    <xs:complexType name="ParameterData">
+        <xs:sequence>
+            <xs:element name="MaxNoOrders" type="t:num"/>
+            <xs:element name="MinNoSig" type="t:num"/>
+            <xs:element name="CheckModeSupported" minOccurs="0" type="t:FlagType"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="TotalState">
+        <xs:sequence>
+            <xs:element name="RespCode">
+                <xs:simpleType>
+                    <xs:restriction base="t:dig">
+                        <xs:pattern value="[039][0-9]\d{2}"/>
+                    </xs:restriction>
+                </xs:simpleType>
+            </xs:element>
+            <xs:element name="RespText">
+                <xs:simpleType>
+                    <xs:restriction base="t:an">
+                        <xs:maxLength value="80"/>
+                    </xs:restriction>
+                </xs:simpleType>
+            </xs:element>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="ResponseState">
+        <xs:sequence>
+            <xs:element name="RespCode">
+                <xs:simpleType>
+                    <xs:restriction base="t:dig">
+                        <xs:pattern value="[039][0-9]\d{2}"/>
+                    </xs:restriction>
+                </xs:simpleType>
+            </xs:element>
+            <xs:element name="ElementRef" minOccurs="0" type="t:an"/>
+            <xs:element name="RespText">
+                <xs:simpleType>
+                    <xs:restriction base="t:an">
+                        <xs:maxLength value="80"/>
+                    </xs:restriction>
+                </xs:simpleType>
+            </xs:element>
+            <xs:element name="RespParam" minOccurs="0" maxOccurs="unbounded">
+                <xs:simpleType>
+                    <xs:restriction base="t:an">
+                        <xs:maxLength value="35"/>
+                    </xs:restriction>
+                </xs:simpleType>
+            </xs:element>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="ProcPreparation">
+        <xs:sequence>
+            <xs:element name="BpdVersion" minOccurs="0" type="t:num"/>
+            <xs:element name="UpdVersion" minOccurs="0" type="t:num"/>
+            <xs:element name="SessionLang" minOccurs="0" type="t:lang"/>
+            <xs:element name="ProductName" type="t:an"/>
+            <xs:element name="ProductVersion" type="t:an"/>
+            <xs:element name="ProductID" minOccurs="0" type="t:bin"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="FinTSProperty">
+        <xs:sequence>
+            <xs:element name="SignerRole">
+                <xs:simpleType>
+                    <xs:restriction base="t:an">
+                        <xs:enumeration value="ISS"/>
+                        <xs:enumeration value="WIT"/>
+                        <xs:enumeration value="MSG"/>
+                    </xs:restriction>
+                </xs:simpleType>
+            </xs:element>
+            <xs:element name="Timestamp" minOccurs="0" type="t:timestamp"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="OneTimePassword">
+        <xs:sequence>
+            <xs:element name="FinTSProperty" type="m:FinTSProperty"/>
+            <xs:element name="BankID" type="t:bank"/>
+            <xs:element name="UserID" type="t:id"/>
+            <xs:element name="Option" minOccurs="0" type="t:code"/>
+            <xs:element name="RefSegmentID" minOccurs="0" type="t:an"/>
+            <xs:element name="NameTANMedium" minOccurs="0">
+                <xs:simpleType>
+                    <xs:restriction base="t:an">
+                        <xs:maxLength value="32"/>
+                    </xs:restriction>
+                </xs:simpleType>
+            </xs:element>
+            <xs:element name="SMSDebitAccount" minOccurs="0" type="t:intlacct"/>
+            <xs:element name="HHDucReply" minOccurs="0" type="t:bin"/>
+            <xs:element name="CustSysID" minOccurs="0" type="t:id"/>
+            <xs:element name="SCARequested" type="t:yn"/>
+            <xs:sequence minOccurs="0">
+                <xs:element name="PIN">
+                    <xs:simpleType>
+                        <xs:restriction base="t:an">
+                            <xs:maxLength value="99"/>
+                        </xs:restriction>
+                    </xs:simpleType>
+                </xs:element>
+                <xs:element name="TANRef" minOccurs="0" maxOccurs="unbounded">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:element name="TAN">
+                                <xs:simpleType>
+                                    <xs:restriction base="t:an">
+                                        <xs:maxLength value="99"/>
+                                    </xs:restriction>
+                                </xs:simpleType>
+                            </xs:element>
+                            <xs:element name="XPath" type="t:an"/>
+                            <xs:element name="SCARef" minOccurs="0" type="t:an"/>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+                <xs:element name="ChallengeRequest" minOccurs="0" maxOccurs="unbounded">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:element name="XPath" type="t:an"/>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+            </xs:sequence>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="OneTimePasswordReply">
+        <xs:sequence>
+            <xs:element name="FinTSProperty" type="m:FinTSProperty"/>
+            <xs:element name="PIN" minOccurs="0">
+                <xs:simpleType>
+                    <xs:restriction base="t:an">
+                        <xs:maxLength value="99"/>
+                    </xs:restriction>
+                </xs:simpleType>
+            </xs:element>
+            <xs:element name="NameTANMedium" minOccurs="0">
+                <xs:simpleType>
+                    <xs:restriction base="t:an">
+                        <xs:maxLength value="32"/>
+                    </xs:restriction>
+                </xs:simpleType>
+            </xs:element>
+            <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="TANConfirm">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:element name="TAN">
+                                <xs:simpleType>
+                                    <xs:restriction base="t:an">
+                                        <xs:maxLength value="99"/>
+                                    </xs:restriction>
+                                </xs:simpleType>
+                            </xs:element>
+                            <xs:element name="BEN" minOccurs="0">
+                                <xs:simpleType>
+                                    <xs:restriction base="t:an">
+                                        <xs:maxLength value="99"/>
+                                    </xs:restriction>
+                                </xs:simpleType>
+                            </xs:element>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+                <xs:element name="TANRequest">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:element name="XPath" type="t:an"/>
+                            <xs:element name="Challenge" minOccurs="0" type="t:txt"/>
+                            <xs:element name="ChallengeHHD" minOccurs="0" type="t:bin"/>
+                            <xs:element name="ChallengeValidTil" minOccurs="0" type="t:timestamp"/>
+                            <xs:element name="SCARef" minOccurs="0" type="t:an"/>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+            </xs:choice>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="SecurityMethodOTP">
+        <xs:sequence>
+            <xs:element name="Option" type="t:code"/>
+            <xs:choice>
+                <xs:element name="BusinessTransAllowed" maxOccurs="unbounded">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:element name="NamespaceURI" type="t:uri"/>
+                            <xs:element name="BusinessTrans" maxOccurs="unbounded">
+                                <xs:complexType>
+                                    <xs:sequence>
+                                        <xs:element name="ID" type="t:an"/>
+                                    </xs:sequence>
+                                </xs:complexType>
+                            </xs:element>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+                <xs:element name="BusinessTransAll" type="t:FlagType"/>
+            </xs:choice>
+            <xs:element name="OneTimePasswordParam">
+                <xs:complexType>
+                    <xs:sequence>
+                        <xs:element name="TwoStepProcess" minOccurs="0" maxOccurs="unbounded">
+                            <xs:complexType>
+                                <xs:sequence>
+                                    <xs:element name="LenChallenge" type="t:num"/>
+                                    <xs:element name="LenInpChallenge" type="t:num"/>
+                                    <xs:element name="InitMode" minOccurs="0" type="t:code"/>
+                                    <xs:element name="TANMediumNameRequired" minOccurs="0">
+                                        <xs:simpleType>
+                                            <xs:restriction base="t:code">
+                                                <xs:enumeration value="0"/>
+                                                <xs:enumeration value="1"/>
+                                                <xs:enumeration value="2"/>
+                                            </xs:restriction>
+                                        </xs:simpleType>
+                                    </xs:element>
+                                    <xs:element name="NumberOfActiveTANMedia" minOccurs="0" type="t:num"/>
+                                    <xs:element name="ZkaTANMode" minOccurs="0" type="t:an"/>
+                                    <xs:element name="VersionZkaTANMode" minOccurs="0" type="t:an"/>
+                                    <xs:element name="SMSDebitAccountRequired" minOccurs="0" type="t:code"/>
+                                    <xs:element name="StructuredChallenge" minOccurs="0" type="t:yn"/>
+                                    <xs:element name="OrderingCustAcctRequired" minOccurs="0" type="t:code"/>
+                                    <xs:element name="HHDucReplyRequired" minOccurs="0" type="t:yn"/>
+                                </xs:sequence>
+                            </xs:complexType>
+                        </xs:element>
+                        <xs:element name="TechnicalId" minOccurs="0" type="t:id"/>
+                        <xs:element name="MinLenPIN" type="t:num"/>
+                        <xs:element name="MaxLenPIN" type="t:num"/>
+                        <xs:element name="MaxLenTAN" type="t:num"/>
+                        <xs:element name="FormatTAN" minOccurs="0">
+                            <xs:simpleType>
+                                <xs:restriction base="t:code">
+                                    <xs:enumeration value="1"/>
+                                    <xs:enumeration value="2"/>
+                                </xs:restriction>
+                            </xs:simpleType>
+                        </xs:element>
+                    </xs:sequence>
+                </xs:complexType>
+            </xs:element>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="BankParamData">
+        <xs:sequence>
+            <xs:element name="GenericBankParam">
+                <xs:complexType>
+                    <xs:sequence>
+                        <xs:element name="BpdVersion" type="t:num"/>
+                        <xs:element name="BankID" type="t:bank"/>
+                        <xs:element name="BIC" minOccurs="0" type="t:bic"/>
+                        <xs:element name="BankName">
+                            <xs:simpleType>
+                                <xs:restriction base="t:an">
+                                    <xs:maxLength value="60"/>
+                                </xs:restriction>
+                            </xs:simpleType>
+                        </xs:element>
+                        <xs:element name="SupportedLanguages">
+                            <xs:complexType>
+                                <xs:sequence>
+                                    <xs:element name="SupportedLang" maxOccurs="unbounded" type="t:lang"/>
+                                </xs:sequence>
+                            </xs:complexType>
+                        </xs:element>
+                        <xs:element name="SupportedVersions">
+                            <xs:complexType>
+                                <xs:sequence>
+                                    <xs:element name="Version" maxOccurs="unbounded" type="t:an"/>
+                                </xs:sequence>
+                            </xs:complexType>
+                        </xs:element>
+                        <xs:element name="MaxNoOrderTypes" minOccurs="0" type="t:num"/>
+                        <xs:element name="MaxMsgSize" minOccurs="0" type="t:num"/>
+                    </xs:sequence>
+                </xs:complexType>
+            </xs:element>
+            <xs:element name="CommSettingsReply" minOccurs="0">
+                <xs:complexType>
+                    <xs:sequence>
+                        <xs:element name="StdLang" type="t:lang"/>
+                        <xs:element name="CommunicationService" maxOccurs="unbounded">
+                            <xs:complexType>
+                                <xs:sequence>
+                                    <xs:element name="HTTPS">
+                                        <xs:complexType>
+                                            <xs:sequence>
+                                                <xs:element name="URI" type="t:uri"/>
+                                                <xs:element name="MinTimeout" minOccurs="0" type="t:num"/>
+                                                <xs:element name="MaxTimeout" minOccurs="0" type="t:num"/>
+                                            </xs:sequence>
+                                        </xs:complexType>
+                                    </xs:element>
+                                </xs:sequence>
+                            </xs:complexType>
+                        </xs:element>
+                    </xs:sequence>
+                </xs:complexType>
+            </xs:element>
+            <xs:element name="SecurityMethodParam" minOccurs="0">
+                <xs:complexType>
+                    <xs:sequence>
+                        <xs:element name="MixingAllowed" minOccurs="0" type="t:yn"/>
+                        <xs:element name="SupportedMethod" maxOccurs="unbounded">
+                            <xs:complexType>
+                                <xs:sequence>
+                                    <xs:element name="OTP" type="m:SecurityMethodOTP"/>
+                                </xs:sequence>
+                            </xs:complexType>
+                        </xs:element>
+                        <xs:element name="OTPTransactions" minOccurs="0">
+                            <xs:complexType>
+                                <xs:sequence>
+                                    <xs:choice>
+                                        <xs:element name="BusinessTransAllowed" maxOccurs="unbounded">
+                                            <xs:complexType>
+                                                <xs:sequence>
+                                                    <xs:element name="NamespaceURI" type="t:uri"/>
+                                                    <xs:element name="BusinessTrans" maxOccurs="unbounded">
+                                                        <xs:complexType>
+                                                            <xs:sequence>
+                                                                <xs:element name="ID" type="t:an"/>
+                                                                <xs:element name="SCA" minOccurs="0" type="t:yn"/>
+                                                            </xs:sequence>
+                                                        </xs:complexType>
+                                                    </xs:element>
+                                                </xs:sequence>
+                                            </xs:complexType>
+                                        </xs:element>
+                                        <xs:element name="BusinessTransAll" type="t:FlagType"/>
+                                    </xs:choice>
+                                </xs:sequence>
+                            </xs:complexType>
+                        </xs:element>
+                        <xs:element name="SCARequired" minOccurs="0">
+                            <xs:simpleType>
+                                <xs:restriction base="t:code">
+                                    <xs:enumeration value="0"/>
+                                    <xs:enumeration value="1"/>
+                                    <xs:enumeration value="2"/>
+                                </xs:restriction>
+                            </xs:simpleType>
+                        </xs:element>
+                    </xs:sequence>
+                </xs:complexType>
+            </xs:element>
+            <xs:element name="BusinessTransParams" minOccurs="0">
+                <xs:complexType>
+                    <xs:sequence>
+                        <xs:any maxOccurs="unbounded" namespace="##any" processContents="strict"/>
+                    </xs:sequence>
+                </xs:complexType>
+            </xs:element>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="UserParamData">
+        <xs:sequence>
+            <xs:element name="GenericUserParam">
+                <xs:complexType>
+                    <xs:sequence>
+                        <xs:element name="UserID" minOccurs="0" type="t:id"/>
+                        <xs:element name="UpdVersion" type="t:num"/>
+                        <xs:element name="UpdUsage">
+                            <xs:simpleType>
+                                <xs:restriction base="t:code">
+                                    <xs:enumeration value="0"/>
+                                    <xs:enumeration value="1"/>
+                                </xs:restriction>
+                            </xs:simpleType>
+                        </xs:element>
+                        <xs:element name="UserName" minOccurs="0">
+                            <xs:simpleType>
+                                <xs:restriction base="t:an">
+                                    <xs:maxLength value="35"/>
+                                </xs:restriction>
+                            </xs:simpleType>
+                        </xs:element>
+                        <xs:element name="AllowedSecurityMethod" minOccurs="0" maxOccurs="unbounded">
+                            <xs:complexType>
+                                <xs:sequence>
+                                    <xs:element name="OTP">
+                                        <xs:complexType>
+                                            <xs:sequence>
+                                                <xs:element name="Option" type="t:code"/>
+                                            </xs:sequence>
+                                        </xs:complexType>
+                                    </xs:element>
+                                </xs:sequence>
+                            </xs:complexType>
+                        </xs:element>
+                    </xs:sequence>
+                </xs:complexType>
+            </xs:element>
+            <xs:element name="AcctInfo" minOccurs="0" maxOccurs="unbounded">
+                <xs:complexType>
+                    <xs:sequence>
+                        <xs:element name="Acct" type="t:intlpaymtacct"/>
+                        <xs:element name="CustID" type="t:id"/>
+                        <xs:element name="AcctType" minOccurs="0" type="t:num"/>
+                        <xs:element name="AcctCcy" minOccurs="0" type="t:ccy"/>
+                        <xs:element name="AcctHolder_Name_1">
+                            <xs:simpleType>
+                                <xs:restriction base="t:an">
+                                    <xs:maxLength value="27"/>
+                                </xs:restriction>
+                            </xs:simpleType>
+                        </xs:element>
+                        <xs:element name="AcctHolder_Name_2" minOccurs="0">
+                            <xs:simpleType>
+                                <xs:restriction base="t:an">
+                                    <xs:maxLength value="27"/>
+                                </xs:restriction>
+                            </xs:simpleType>
+                        </xs:element>
+                        <xs:element name="AcctName" minOccurs="0">
+                            <xs:simpleType>
+                                <xs:restriction base="t:an">
+                                    <xs:maxLength value="30"/>
+                                </xs:restriction>
+                            </xs:simpleType>
+                        </xs:element>
+                        <xs:element name="BusinessTransAllowed" minOccurs="0" maxOccurs="unbounded">
+                            <xs:complexType>
+                                <xs:sequence>
+                                    <xs:element name="NamespaceURI" type="t:uri"/>
+                                    <xs:element name="BusinessTrans" maxOccurs="unbounded">
+                                        <xs:complexType>
+                                            <xs:sequence>
+                                                <xs:element name="Name" type="t:an"/>
+                                                <xs:element name="MinNoSig" type="t:num"/>
+                                            </xs:sequence>
+                                        </xs:complexType>
+                                    </xs:element>
+                                </xs:sequence>
+                            </xs:complexType>
+                        </xs:element>
+                    </xs:sequence>
+                </xs:complexType>
+            </xs:element>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="InitResp">
+        <xs:sequence>
+            <xs:element name="BankParamData" minOccurs="0" type="m:BankParamData"/>
+            <xs:element name="UserParamData" minOccurs="0" type="m:UserParamData"/>
+            <xs:element name="BankMessage" minOccurs="0" maxOccurs="unbounded">
+                <xs:complexType>
+                    <xs:sequence>
+                        <xs:element name="Subject">
+                            <xs:simpleType>
+                                <xs:restriction base="t:an">
+                                    <xs:maxLength value="35"/>
+                                </xs:restriction>
+                            </xs:simpleType>
+                        </xs:element>
+                        <xs:element name="PlainTextMessage">
+                            <xs:simpleType>
+                                <xs:restriction base="t:txt">
+                                    <xs:maxLength value="2048"/>
+                                </xs:restriction>
+                            </xs:simpleType>
+                        </xs:element>
+                    </xs:sequence>
+                </xs:complexType>
+            </xs:element>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:element name="ReqMsg">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="ReqMsgHeader">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:element name="BankID" type="t:bank"/>
+                            <xs:element name="UserRef" type="t:id"/>
+                            <xs:element name="UserTextRef">
+                                <xs:simpleType>
+                                    <xs:restriction base="t:an">
+                                        <xs:maxLength value="80"/>
+                                    </xs:restriction>
+                                </xs:simpleType>
+                            </xs:element>
+                            <xs:element name="BankRef" minOccurs="0" type="t:id"/>
+                            <xs:element name="MsgNo" type="t:num"/>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+                <xs:element name="ReqMsgBody">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:choice>
+                                <xs:element name="AnonymousReq">
+                                    <xs:complexType>
+                                        <xs:sequence>
+                                            <xs:element name="InitReq">
+                                                <xs:complexType>
+                                                    <xs:sequence>
+                                                        <xs:element name="AnonymousIdentification">
+                                                            <xs:complexType>
+                                                                <xs:sequence>
+                                                                    <xs:element name="BankID" type="t:bank"/>
+                                                                </xs:sequence>
+                                                            </xs:complexType>
+                                                        </xs:element>
+                                                        <xs:element name="ProcPreparation" type="m:ProcPreparation"/>
+                                                    </xs:sequence>
+                                                </xs:complexType>
+                                            </xs:element>
+                                            <xs:element name="TermSession" type="t:FlagType"/>
+                                        </xs:sequence>
+                                    </xs:complexType>
+                                </xs:element>
+                                <xs:sequence>
+                                    <xs:element name="MessengerSig">
+                                        <xs:complexType>
+                                            <xs:sequence>
+                                                <xs:element name="OneTimePassword" type="m:OneTimePassword"/>
+                                            </xs:sequence>
+                                        </xs:complexType>
+                                    </xs:element>
+                                    <xs:element name="StandardReq">
+                                        <xs:complexType>
+                                            <xs:sequence>
+                                                <xs:element name="InitReq" minOccurs="0">
+                                                    <xs:complexType>
+                                                        <xs:sequence>
+                                                            <xs:element name="PersonalizedIdentification">
+                                                                <xs:complexType>
+                                                                    <xs:sequence>
+                                                                        <xs:element name="BankID" type="t:bank"/>
+                                                                        <xs:element name="CustID" type="t:id"/>
+                                                                    </xs:sequence>
+                                                                </xs:complexType>
+                                                            </xs:element>
+                                                            <xs:element name="ProcPreparation" type="m:ProcPreparation"/>
+                                                        </xs:sequence>
+                                                    </xs:complexType>
+                                                </xs:element>
+                                                <xs:element name="TermSession" minOccurs="0" type="t:FlagType"/>
+                                                <xs:element name="RequestList" minOccurs="0" maxOccurs="unbounded">
+                                                    <xs:complexType>
+                                                        <xs:sequence>
+                                                            <xs:element name="Orders">
+                                                                <xs:complexType>
+                                                                    <xs:sequence>
+                                                                        <xs:any maxOccurs="unbounded" namespace="##any" processContents="strict"/>
+                                                                    </xs:sequence>
+                                                                </xs:complexType>
+                                                            </xs:element>
+                                                        </xs:sequence>
+                                                    </xs:complexType>
+                                                </xs:element>
+                                            </xs:sequence>
+                                        </xs:complexType>
+                                    </xs:element>
+                                </xs:sequence>
+                            </xs:choice>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:element name="RespMsg">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="RespMsgHeader">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:element name="UserRef" minOccurs="0" type="t:id"/>
+                            <xs:element name="UserTextRef" minOccurs="0">
+                                <xs:simpleType>
+                                    <xs:restriction base="t:an">
+                                        <xs:maxLength value="80"/>
+                                    </xs:restriction>
+                                </xs:simpleType>
+                            </xs:element>
+                            <xs:element name="BankRef" minOccurs="0" type="t:id"/>
+                            <xs:element name="MsgNo" type="t:num"/>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+                <xs:element name="RespMsgBody">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:element name="MessengerSig" minOccurs="0">
+                                <xs:complexType>
+                                    <xs:sequence>
+                                        <xs:element name="OneTimePasswordReply" type="m:OneTimePasswordReply"/>
+                                    </xs:sequence>
+                                </xs:complexType>
+                            </xs:element>
+                            <xs:choice>
+                                <xs:element name="AnonymousResp">
+                                    <xs:complexType>
+                                        <xs:sequence>
+                                            <xs:element name="MsgTotalState" type="m:TotalState"/>
+                                            <xs:element name="MsgRespState" minOccurs="0" maxOccurs="unbounded" type="m:ResponseState"/>
+                                            <xs:element name="InitResp" minOccurs="0" type="m:InitResp"/>
+                                            <xs:element name="TermSession" type="t:FlagType"/>
+                                            <xs:element name="ResponseList" minOccurs="0" maxOccurs="unbounded">
+                                                <xs:complexType>
+                                                    <xs:sequence>
+                                                        <xs:element name="ReqListTotalState" type="m:TotalState"/>
+                                                        <xs:element name="ReqListRespState" minOccurs="0" maxOccurs="unbounded" type="m:ResponseState"/>
+                                                        <xs:element name="Response" minOccurs="0" maxOccurs="unbounded">
+                                                            <xs:complexType>
+                                                                <xs:sequence>
+                                                                    <xs:element name="RequestRef" type="t:an"/>
+                                                                    <xs:element name="RequestRespState" maxOccurs="unbounded" type="m:ResponseState"/>
+                                                                    <xs:any minOccurs="0" namespace="##other" processContents="strict"/>
+                                                                </xs:sequence>
+                                                            </xs:complexType>
+                                                        </xs:element>
+                                                    </xs:sequence>
+                                                </xs:complexType>
+                                            </xs:element>
+                                        </xs:sequence>
+                                    </xs:complexType>
+                                </xs:element>
+                                <xs:element name="StandardResp">
+                                    <xs:complexType>
+                                        <xs:sequence>
+                                            <xs:element name="MsgTotalState" type="m:TotalState"/>
+                                            <xs:element name="MsgRespState" minOccurs="0" maxOccurs="unbounded" type="m:ResponseState"/>
+                                            <xs:element name="InitResp" minOccurs="0" type="m:InitResp"/>
+                                            <xs:element name="TermSession" minOccurs="0" type="t:FlagType"/>
+                                            <xs:element name="ResponseList" minOccurs="0" maxOccurs="unbounded">
+                                                <xs:complexType>
+                                                    <xs:sequence>
+                                                        <xs:element name="ReqListTotalState" type="m:TotalState"/>
+                                                        <xs:element name="ReqListRespState" minOccurs="0" maxOccurs="unbounded" type="m:ResponseState"/>
+                                                        <xs:element name="Response" minOccurs="0" maxOccurs="unbounded">
+                                                            <xs:complexType>
+                                                                <xs:sequence>
+                                                                    <xs:element name="RequestRef" type="t:an"/>
+                                                                    <xs:element name="RequestRespState" maxOccurs="unbounded" type="m:ResponseState"/>
+                                                                    <xs:any minOccurs="0" namespace="##other" processContents="strict"/>
+                                                                </xs:sequence>
+                                                            </xs:complexType>
+                                                        </xs:element>
+                                                    </xs:sequence>
+                                                </xs:complexType>
+                                            </xs:element>
+                                        </xs:sequence>
+                                    </xs:complexType>
+                                </xs:element>
+                            </xs:choice>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+            </xs:sequence>
+        </xs:complexType>
+    </xs:element>
+</xs:schema>

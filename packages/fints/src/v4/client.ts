@@ -1,345 +1,462 @@
 /**
- * FinTS 4.1 Client implementation.
+ * Client for the XML-based protocol FinTS 4.1.
  *
- * Provides read-only operations using the FinTS 4.1 XML-based protocol:
- * - Account listing
- * - Balance queries
- * - Account statements (using camt.053 format)
- *
- * This client follows the same patterns as the existing PinTanClient but uses
- * XML messages conforming to the FinTS 4.1 specification.
+ * Provides the same operations as the `PinTanClient` for FinTS 3.0, as far as they are specified for FinTS 4.1.
  */
-import { FinTS4ClientConfig, FinTS4Connection, CamtStatement } from "./types";
-import { FinTS4Dialog } from "./dialog";
-import { FinTS4HttpConnection, createTlsAgent } from "./connection";
-import { SEPAAccount, Balance, Statement, BankCapabilities, Holding } from "../types";
-import { PRODUCT_NAME } from "../constants";
-import { parseCamt053 } from "./camt-parser";
-import {
-    buildAccountListSegment,
-    buildBalanceSegment,
-    buildAccountStatementSegment,
-    buildHoldingsSegment,
-    buildTanSegment,
-} from "./segments";
-import { XmlSegment } from "./xml-builder";
+import { DirectDebitOutcomeUnknownError } from "../errors/direct-debit-outcome-unknown-error";
+import { TransferOutcomeUnknownError } from "../errors/transfer-outcome-unknown-error";
+import { parseCamt052 as parseCamtStatements } from "../camt052-parser";
+import { parseMt940 } from "../mt940";
+import { parse86Structured } from "../mt940-86-structured";
 import { MT535Parser } from "../mt535";
+import {
+    buildCreditTransferSubmission,
+    buildDirectDebitSubmission,
+    selectPain001Descriptor,
+    selectPain008Descriptor,
+    validateCreditTransfer,
+    validateDirectDebit,
+} from "../pain";
+import {
+    Balance,
+    BankCapabilities,
+    CreditTransferRequest,
+    CreditTransferSubmission,
+    DirectDebitRequest,
+    DirectDebitSubmission,
+    Holding,
+    ScheduledCreditTransferRequest,
+    ScheduledCreditTransferSubmission,
+    SEPAAccount,
+    Statement,
+    TanMedium,
+} from "../types";
+import { parseCamt052 } from "./camt-parser";
+import { createTlsAgent, FinTS4HttpConnection } from "./connection";
+import {
+    CAMT_052_NAMESPACE,
+    CODE_MORE_ENTRIES,
+    CODE_STATUS_UNKNOWN,
+    DEFAULT_PAIN_001,
+    DEFAULT_PAIN_008,
+} from "./constants";
+import { FinTS4Dialog } from "./dialog";
+import { FinTS4ConnectionError, FinTS4ResponseError } from "./errors";
+import {
+    balanceOrder,
+    camtOrder,
+    holdingsOrder,
+    mt940Order,
+    Order,
+    PaymentOrderName,
+    paymentOrder,
+    tanMediaOrder,
+} from "./orders";
+import { decodeText } from "./response-message";
+import {
+    BankParameterData,
+    CamtStatement,
+    FinTS4ClientConfig,
+    FinTS4Connection,
+    FinTS4OrderResponse,
+    FinTS4TanMethod,
+    UserAccount,
+} from "./types";
+import { allTexts, find, findAll, numberOf, textOf, textsOf, XmlNode } from "./xml";
+
+const CAMT_ORDER = "AcctMvmtsSpecifiedPeriodCamt_1";
+const MT940_ORDER = "AcctMvmtsSpecifiedPeriod_2";
+const HOLDINGS_ORDER = "PortfList_1";
+const TRANSFER_ORDER = "SEPASingRemitt_1";
+const SCHEDULED_TRANSFER_ORDER = "SubmitPostdatedSEPASingRemitt_1";
+
+/** 1: active, 3: active successor of a card. */
+const ACTIVE_STATES = ["1", "3"];
+
+/** The type `amt`. */
+function parseAmount(node: XmlNode | undefined): number | undefined {
+    return numberOf(node, "Value");
+}
+
+/** The type `bal`, negative for a debit balance. */
+function parseSignedAmount(node: XmlNode | undefined): number | undefined {
+    const amount = parseAmount(find(node, "Amount"));
+    return amount !== undefined && textOf(node, "DebitCreditFlag") === "D" ? -amount : amount;
+}
 
 /**
- * Client for FinTS 4.1 XML-based protocol.
- *
- * Supports read-only operations:
- * - Listing SEPA accounts
- * - Querying account balances
- * - Fetching account statements (camt.053 format)
- * - Retrieving bank capabilities
+ * Client for FinTS 4.1. Fetches the bank parameters and allowed TAN methods once and reuses them for all calls.
  */
 export class FinTS4Client {
-    private config: FinTS4ClientConfig;
-    private connection: FinTS4Connection;
+    private readonly connection: FinTS4Connection;
+    private bankParameters?: BankParameterData;
+    private allowedTanMethodIds?: string[];
 
-    constructor(config: FinTS4ClientConfig) {
-        this.config = config;
-        // If tlsOptions is provided directly, convert it to an agent and merge into fetchOptions.
-        // This spares callers from having to manually call createTlsAgent().
-        let fetchOptions = config.fetchOptions ?? {};
-        if (config.tlsOptions && !fetchOptions["agent"]) {
-            try {
-                fetchOptions = { ...fetchOptions, agent: createTlsAgent(config.tlsOptions) };
-            } catch {
-                // Not in a Node.js environment — tlsOptions silently ignored.
-            }
+    /**
+     * @param connection Replaces the HTTP connection, e.g. for tests.
+     */
+    constructor(
+        private readonly config: FinTS4ClientConfig,
+        connection?: FinTS4Connection,
+    ) {
+        this.connection = connection ?? this.createConnection();
+    }
+
+    private createConnection(): FinTS4Connection {
+        const { url, debug, timeout, maxRetries, retryDelay, tlsOptions } = this.config;
+        let fetchOptions = this.config.fetchOptions ?? {};
+        if (tlsOptions && !fetchOptions["agent"]) {
+            fetchOptions = { ...fetchOptions, agent: createTlsAgent(tlsOptions) };
         }
-        this.connection = new FinTS4HttpConnection({
-            url: config.url,
-            debug: config.debug,
-            timeout: config.timeout,
-            maxRetries: config.maxRetries,
-            retryDelay: config.retryDelay,
-            fetchOptions,
-        });
+        return new FinTS4HttpConnection({ url, debug, timeout, maxRetries, retryDelay, fetchOptions });
     }
 
     /**
-     * Create a new FinTS 4.1 dialog.
+     * Create a dialog. Usually not necessary, as every method of the client uses its own one.
      */
     public createDialog(): FinTS4Dialog {
-        const dialog = new FinTS4Dialog(
-            {
-                blz: this.config.blz,
-                name: this.config.name,
-                pin: this.config.pin,
-                systemId: "0",
-                productId: this.config.productId || PRODUCT_NAME,
-                tanCallback: this.config.tanCallback,
-            },
-            this.connection,
-        );
-        if (this.config.preferredHbciVersion) {
-            dialog.hbciVersion = this.config.preferredHbciVersion;
-        }
+        const dialog = new FinTS4Dialog(this.config, this.connection);
+        dialog.bankParameters = this.bankParameters;
         return dialog;
     }
 
     /**
-     * Retrieve the capabilities of the bank.
+     * Retrieve the capabilities of the bank. Does not log in.
      */
     public async capabilities(): Promise<BankCapabilities> {
+        const parameters = await this.loadBankParameters();
+        const { orders } = parameters;
         const dialog = this.createDialog();
-        await dialog.sync();
-        return dialog.capabilities;
+        const mayNeedTan = (...names: string[]) =>
+            names.filter((name) => orders.has(name)).some((name) => dialog.mayNeedTan({ name }));
+        return {
+            supportsAccounts: true,
+            supportsBalance: orders.has("AcctBal_2"),
+            supportsTransactions: orders.has(CAMT_ORDER) || orders.has(MT940_ORDER),
+            supportsHoldings: orders.has(HOLDINGS_ORDER),
+            supportsStandingOrders: false,
+            supportsCreditTransfer: orders.has(TRANSFER_ORDER),
+            supportsDirectDebit: this.selectDirectDebitOrder(parameters, "CORE") !== undefined,
+            supportsScheduledCreditTransfer: orders.has(SCHEDULED_TRANSFER_ORDER),
+            requiresTanForTransactions: mayNeedTan(CAMT_ORDER, MT940_ORDER),
+            requiresTanForBalance: mayNeedTan("AcctBal_2"),
+        };
     }
 
     /**
-     * Fetch a list of all SEPA accounts accessible by the user.
+     * The TAN methods the user may use. Pass the `id` as `tanMethodId` to the client.
      */
-    public async accounts(): Promise<SEPAAccount[]> {
-        const dialog = this.createDialog();
-        await dialog.sync();
-        await dialog.init();
-
-        const response = await dialog.send([buildAccountListSegment({ segNo: 3 })]);
-        await dialog.end();
-
-        return response.accounts || [];
+    public async tanMethods(): Promise<FinTS4TanMethod[]> {
+        const { tanMethods } = await this.loadBankParameters();
+        const allowed = await this.loadAllowedTanMethodIds();
+        return tanMethods.filter(({ id }) => allowed.includes(id));
     }
 
     /**
-     * Fetch the balance for a SEPA account.
+     * The TAN media of the user. Pass the `name` as `tanMedium` to the client.
+     */
+    public async tanMedia(): Promise<TanMedium[]> {
+        const dialog = await this.prepareDialog({ isMediumNeeded: false });
+        const { data } = await dialog.executeIsolated(tanMediaOrder());
+        return findAll(data, "TANMedium").map((medium) => ({
+            name: textOf(medium, "TANMediumName"),
+            mediumClass: textOf(medium, "TANMediumClass") ?? "",
+            isActive: ACTIVE_STATES.includes(textOf(medium, "State") ?? ""),
+            phoneNumber: textOf(medium, "CoveredMobilePhoneNumber") ?? textOf(medium, "MobilePhoneNumber"),
+            cardNumber: textOf(medium, "CardNo"),
+        }));
+    }
+
+    /**
+     * Fetch a list of all accounts accessible by the user. They are part of the user parameters.
+     */
+    public async accounts(): Promise<UserAccount[]> {
+        return this.withDialog(async (dialog) => {
+            if (!dialog.userParameters) {
+                throw new Error("FinTS 4.1: The bank did not provide the accounts of the user.");
+            }
+            return dialog.userParameters.accounts;
+        });
+    }
+
+    /**
+     * Fetch the balance for an account.
      */
     public async balance(account: SEPAAccount): Promise<Balance> {
-        const dialog = this.createDialog();
-        await dialog.sync();
-        await dialog.init();
-
-        const response = await dialog.send(
-            [
-                buildBalanceSegment({
-                    segNo: 3,
-                    version: dialog.balanceVersion,
-                    account,
-                }),
-            ],
-            { account },
-        );
-        await dialog.end();
-
-        if (response.balance) {
-            return response.balance;
-        }
-
-        // Fallback: return a zeroed balance so callers always receive a Balance object
-        return {
-            account,
-            availableBalance: 0,
-            bookedBalance: 0,
-            currency: "EUR",
-            creditLimit: 0,
-            pendingBalance: 0,
-            productName: "",
-        };
+        return this.withDialog(async (dialog) => {
+            const [response] = await this.fetchPages(dialog, (options) => balanceOrder(account, options));
+            const record = find(response?.data, "RespRec");
+            if (record === undefined) {
+                throw new Error("FinTS 4.1: The bank did not provide a balance.");
+            }
+            return {
+                account,
+                productName: textOf(record, "AcctName") ?? "",
+                currency: textOf(record, "AcctCcy") ?? "",
+                bookedBalance: parseSignedAmount(find(record, "Current_ValutaBal")),
+                pendingBalance: parseSignedAmount(find(record, "IncludingPendingTrans_Bal")),
+                creditLimit: parseAmount(find(record, "OverdraftLim")),
+                availableBalance: parseAmount(find(record, "AvailableFunds")),
+            };
+        });
     }
 
     /**
      * Fetch the list of holdings for a depot account.
-     *
-     * Returns parsed holdings from the MT535 data transmitted by the FinTS server.
-     * Throws if the bank does not support holdings queries (`supportsHoldings` is false).
-     *
-     * @param account The depot account to fetch holdings for.
-     * @return A list of holdings contained in the depot.
      */
     public async holdings(account: SEPAAccount): Promise<Holding[]> {
-        const dialog = this.createDialog();
-        await dialog.sync();
-        if (!dialog.supportsHoldings) {
-            throw new Error("Holdings are not supported by this bank.");
-        }
-        await dialog.init();
-
-        const allHoldings: Holding[] = [];
-        let touchdown: string | undefined;
-        const parser = new MT535Parser();
-
-        do {
-            const segments: XmlSegment[] = [
-                buildHoldingsSegment({
-                    segNo: 3,
-                    version: dialog.holdingsVersion,
-                    account,
-                    touchdown,
-                }),
-            ];
-
-            if (!touchdown && dialog.tanVersion >= 1 && dialog.tanMethods.length > 0) {
-                segments.push(
-                    buildTanSegment({
-                        segNo: 4,
-                        version: dialog.tanVersion,
-                        process: "4",
-                    }),
-                );
-            }
-            // Add TAN segment on the first request for banks that require SCA for depot queries
-            if (!touchdown && dialog.tanVersion >= 1 && dialog.tanMethods.length > 0) {
-                segments.push(
-                    buildTanSegment({
-                        segNo: 4,
-                        version: dialog.tanVersion,
-                        process: "4",
-                        segmentReference: "Holdings",
-                        medium: dialog.tanMethods[0]?.name,
-                    }),
-                );
-            }
-
-            const response = await dialog.send(segments);
-
-            if (response.mt535Data) {
-                const lines = response.mt535Data.split(/\r?\n/);
-                // MT535 data from some banks starts with a leading empty line — remove it
-                // so the MT535Parser does not produce an empty leading clause.
-                if (lines.length > 0 && lines[0] === "") {
-                    lines.shift();
-                }
-                allHoldings.push(...parser.parse(lines));
-            }
-
-            touchdown = response.touchdown;
-        } while (touchdown);
-
-        await dialog.end();
-        return allHoldings;
+        return this.withDialog(async (dialog) => {
+            this.ensureSupported(dialog, HOLDINGS_ORDER);
+            const responses = await this.fetchPages(dialog, (options) => holdingsOrder(account, options));
+            return responses
+                .flatMap(({ data }) => textsOf(data, "PortfSecurities_List"))
+                .flatMap((list) => new MT535Parser().parse(decodeText(list).trim().split(/\r?\n/)));
+        });
     }
 
     /**
-     * Fetch account statements in camt.053 format.
-     *
-     * Returns parsed camt statements with transaction entries.
-     */
-    public async camtStatements(account: SEPAAccount, startDate?: Date, endDate?: Date): Promise<CamtStatement[]> {
-        const dialog = this.createDialog();
-        await dialog.sync();
-        await dialog.init();
-
-        const allStatements: CamtStatement[] = [];
-        let touchdown: string | undefined;
-
-        do {
-            const segments: XmlSegment[] = [
-                buildAccountStatementSegment({
-                    segNo: 3,
-                    version: dialog.statementVersion,
-                    account,
-                    startDate,
-                    endDate,
-                    touchdown,
-                }),
-            ];
-
-            // Add TAN segment if required
-            if (dialog.tanVersion >= 1 && dialog.tanMethods.length > 0 && !touchdown) {
-                segments.push(
-                    buildTanSegment({
-                        segNo: 4,
-                        version: dialog.tanVersion,
-                        process: "4",
-                        segmentReference: "AccountStatement",
-                        medium: dialog.tanMethods[0]?.name,
-                    }),
-                );
-            }
-
-            const response = await dialog.send(segments);
-
-            if (response.camtData) {
-                const parsed = parseCamt053(response.camtData);
-                allStatements.push(...parsed);
-            }
-
-            touchdown = response.touchdown;
-        } while (touchdown);
-
-        await dialog.end();
-        return allStatements;
-    }
-
-    /**
-     * Fetch account statements and convert them to the common Statement format
-     * used by the FinTS 3.0 client for backward compatibility.
+     * Fetch the statements in the common format, either from camt.052 or MT940 depending on the bank.
      */
     public async statements(account: SEPAAccount, startDate?: Date, endDate?: Date): Promise<Statement[]> {
-        const camtStatements = await this.camtStatements(account, startDate, endDate);
-        return this.convertCamtToStatements(camtStatements);
-    }
-
-    /**
-     * Convert a balance value to the MT940 BalanceInfo format.
-     */
-    private toBalanceInfo(
-        amount: number,
-        date: Date | undefined,
-        currency: string,
-    ): { isCredit: boolean; date: string; currency: string; value: number } {
-        return {
-            isCredit: amount >= 0,
-            date: date ? date.toISOString().slice(0, 10) : "",
-            currency,
-            value: Math.abs(amount),
-        };
-    }
-
-    /**
-     * Convert camt statements to the common Statement format for compatibility
-     * with the FinTS 3.0 MT940-based statements.
-     */
-    private convertCamtToStatements(camtStatements: CamtStatement[]): Statement[] {
-        return camtStatements.map((stmt) => {
-            const currency = stmt.currency || "EUR";
-            return {
-                referenceNumber: stmt.id,
-                accountId: stmt.iban || "",
-                number: stmt.id,
-                openingBalance:
-                    stmt.openingBalance != null
-                        ? this.toBalanceInfo(stmt.openingBalance, stmt.creationDate, currency)
-                        : undefined,
-                closingBalance:
-                    stmt.closingBalance != null
-                        ? this.toBalanceInfo(stmt.closingBalance, stmt.creationDate, currency)
-                        : undefined,
-                transactions: stmt.entries.map((entry) => ({
-                    id: entry.entryReference || "",
-                    code: entry.bankTransactionCode || "",
-                    fundsCode: "",
-                    isCredit: entry.creditDebitIndicator === "CRDT",
-                    isExpense: entry.creditDebitIndicator === "DBIT",
-                    currency: entry.currency,
-                    description: entry.remittanceInformation || "",
-                    amount: Math.abs(entry.amount),
-                    valueDate: entry.valueDate ? entry.valueDate.toISOString().slice(0, 10) : "",
-                    entryDate: entry.bookingDate ? entry.bookingDate.toISOString().slice(0, 10) : "",
-                    customerReference: entry.endToEndReference || "",
-                    bankReference: "",
-                    descriptionStructured: entry.counterpartyName
-                        ? {
-                              reference: {
-                                  raw: entry.remittanceInformation || "",
-                                  endToEndRef: entry.endToEndReference,
-                                  mandateRef: entry.mandateReference,
-                                  iban: entry.counterpartyIban,
-                                  bic: entry.counterpartyBic,
-                                  text: entry.remittanceInformation,
-                              },
-                              name: entry.counterpartyName || "",
-                              iban: entry.counterpartyIban || "",
-                              bic: entry.counterpartyBic || "",
-                              text: entry.remittanceInformation || "",
-                              primaNota: "",
-                          }
-                        : undefined,
+        return this.withDialog(async (dialog) => {
+            if (this.selectCamtFormat(dialog)) {
+                const documents = await this.fetchCamt(dialog, account, startDate, endDate);
+                return documents.flatMap((document) => parseCamtStatements(document));
+            }
+            this.ensureSupported(dialog, MT940_ORDER);
+            const responses = await this.fetchPages(dialog, (options) =>
+                mt940Order(account, { ...options, startDate, endDate }),
+            );
+            // A statement may be continued on the next page.
+            const content = responses
+                .flatMap(({ data }) => textsOf(data, "RespRec", "BookedTrans"))
+                .map(decodeText)
+                .join("");
+            return parseMt940(content).map((statement) => ({
+                ...statement,
+                transactions: statement.transactions.map((transaction) => ({
+                    ...transaction,
+                    descriptionStructured: parse86Structured(transaction.description),
                 })),
-            };
+            }));
         });
+    }
+
+    /**
+     * Fetch the statements in the structure of camt.052.
+     */
+    public async camtStatements(account: SEPAAccount, startDate?: Date, endDate?: Date): Promise<CamtStatement[]> {
+        return this.withDialog(async (dialog) => {
+            if (!this.selectCamtFormat(dialog)) {
+                throw new Error("FinTS 4.1: The bank does not provide statements in the format camt.052.");
+            }
+            const documents = await this.fetchCamt(dialog, account, startDate, endDate);
+            return documents.flatMap((document) => parseCamt052(document));
+        });
+    }
+
+    /**
+     * Submit a SEPA credit transfer to be executed as soon as possible.
+     *
+     * @throws {TransferOutcomeUnknownError} If the transfer may have been executed. Check this before repeating it.
+     */
+    public async creditTransfer(
+        account: SEPAAccount,
+        request: CreditTransferRequest,
+    ): Promise<CreditTransferSubmission> {
+        // The specification requires this date for transfers which are not scheduled ([Messages] III.10.2.1).
+        return this.submitTransfer(TRANSFER_ORDER, account, { ...request, executionDate: new Date(1999, 0, 1) });
+    }
+
+    /**
+     * Submit a SEPA credit transfer to be executed at a given date.
+     *
+     * @throws {TransferOutcomeUnknownError} If the transfer may have been accepted. Check this before repeating it.
+     */
+    public async scheduledCreditTransfer(
+        account: SEPAAccount,
+        request: ScheduledCreditTransferRequest,
+    ): Promise<ScheduledCreditTransferSubmission> {
+        return this.submitTransfer(SCHEDULED_TRANSFER_ORDER, account, request);
+    }
+
+    /**
+     * Submit a SEPA direct debit.
+     *
+     * @throws {DirectDebitOutcomeUnknownError} If it may have been accepted. Check this before repeating it.
+     */
+    public async directDebit(account: SEPAAccount, request: DirectDebitRequest): Promise<DirectDebitSubmission> {
+        validateDirectDebit(request, account);
+        return this.withDialog(async (dialog) => {
+            const scheme = request.localInstrument ?? "CORE";
+            const name = this.selectDirectDebitOrder(dialog.bankParameters, scheme);
+            if (!name) {
+                throw new Error(`FinTS 4.1: The bank does not support ${scheme} direct debits.`);
+            }
+            const formats = this.painFormats(dialog, name, "pain.008");
+            const painDescriptor = formats.length > 0 ? selectPain008Descriptor(formats) : DEFAULT_PAIN_008;
+            const submission = buildDirectDebitSubmission(request, account, painDescriptor);
+            await this.submitPayment(
+                dialog,
+                paymentOrder(name, account, submission.xml),
+                submission,
+                (reason, cause) => new DirectDebitOutcomeUnknownError(reason, submission, cause),
+            );
+            return submission;
+        });
+    }
+
+    private async submitTransfer(
+        name: PaymentOrderName,
+        account: SEPAAccount,
+        request: CreditTransferRequest,
+    ): Promise<CreditTransferSubmission> {
+        validateCreditTransfer(request, account);
+        return this.withDialog(async (dialog) => {
+            this.ensureSupported(dialog, name);
+            const formats = this.painFormats(dialog, name, "pain.001");
+            const painDescriptor = formats.length > 0 ? selectPain001Descriptor(formats) : DEFAULT_PAIN_001;
+            const submission = buildCreditTransferSubmission(request, account, painDescriptor);
+            await this.submitPayment(
+                dialog,
+                paymentOrder(name, account, submission.xml),
+                submission,
+                (reason, cause) => new TransferOutcomeUnknownError(reason, submission, cause),
+            );
+            return submission;
+        });
+    }
+
+    private async submitPayment(
+        dialog: FinTS4Dialog,
+        order: Order,
+        submission: CreditTransferSubmission | DirectDebitSubmission,
+        outcomeUnknown: (reason: string, cause?: unknown) => Error,
+    ): Promise<void> {
+        let response: FinTS4OrderResponse;
+        try {
+            response = await dialog.execute(order);
+        } catch (error) {
+            const isUnknown =
+                error instanceof FinTS4ConnectionError ||
+                (error instanceof FinTS4ResponseError && error.hasCode(CODE_STATUS_UNKNOWN));
+            throw isUnknown ? outcomeUnknown((error as Error).message, error) : error;
+        }
+        const codes = response.returnValues.map(({ code }) => code);
+        if (codes.includes("3918")) {
+            throw outcomeUnknown("The bank requires the approval of another person (3918).");
+        }
+        if (!codes.some((code) => /^00[12]0$/.test(code))) {
+            throw outcomeUnknown("The bank did not acknowledge the order.");
+        }
+        submission.taskId = textOf(response.data, "OrderID");
+        submission.status = codes.includes("0020") && !codes.includes("0010") ? "executed" : "received";
+    }
+
+    /**
+     * Run a function within a dialog.
+     */
+    private async withDialog<T>(callback: (dialog: FinTS4Dialog) => Promise<T>): Promise<T> {
+        const dialog = await this.prepareDialog({ isMediumNeeded: true });
+        try {
+            await dialog.init();
+            this.bankParameters = dialog.bankParameters;
+            return await callback(dialog);
+        } finally {
+            await dialog.end();
+        }
+    }
+
+    private async prepareDialog({ isMediumNeeded }: { isMediumNeeded: boolean }): Promise<FinTS4Dialog> {
+        const { tanMethods } = await this.loadBankParameters();
+        const dialog = this.createDialog();
+        dialog.tanMethodId = this.config.tanMethodId ?? (await this.selectTanMethodId(tanMethods));
+        const method = tanMethods.find(({ id }) => id === dialog.tanMethodId);
+        if (isMediumNeeded && method?.mediumName === "required" && !this.config.tanMedium) {
+            throw new Error("FinTS 4.1: The bank requires the name of the TAN medium, see tanMedia() and tanMedium.");
+        }
+        return dialog;
+    }
+
+    private async selectTanMethodId(tanMethods: FinTS4TanMethod[]): Promise<string> {
+        const allowed = await this.loadAllowedTanMethodIds();
+        const tanMethodId = allowed.find((id) => tanMethods.some((method) => method.id === id)) ?? allowed[0];
+        if (!tanMethodId) {
+            throw new Error("FinTS 4.1: The bank does not offer a TAN method to the user.");
+        }
+        return tanMethodId;
+    }
+
+    private async loadBankParameters(): Promise<BankParameterData> {
+        this.bankParameters ??= await this.createDialog().fetchBankParameters();
+        return this.bankParameters;
+    }
+
+    private async loadAllowedTanMethodIds(): Promise<string[]> {
+        this.allowedTanMethodIds ??= await this.createDialog().fetchAllowedTanMethodIds();
+        return this.allowedTanMethodIds;
+    }
+
+    /**
+     * Repeat an order until the bank provided all of its data ([Formals] II.8).
+     */
+    private async fetchPages(
+        dialog: FinTS4Dialog,
+        createOrder: (options: { scrollReference?: string }) => Order,
+    ): Promise<FinTS4OrderResponse[]> {
+        const responses: FinTS4OrderResponse[] = [];
+        const visited = new Set<string>();
+        let scrollReference: string | undefined;
+        do {
+            const response = await dialog.execute(createOrder({ scrollReference }));
+            responses.push(response);
+            scrollReference = response.returnValues.find(({ code }) => code === CODE_MORE_ENTRIES)?.parameters[0];
+            if (scrollReference && visited.has(scrollReference)) {
+                throw new Error("FinTS 4.1: The bank repeats the same page.");
+            }
+            visited.add(scrollReference);
+        } while (scrollReference);
+        return responses;
+    }
+
+    private async fetchCamt(dialog: FinTS4Dialog, account: SEPAAccount, startDate?: Date, endDate?: Date) {
+        const format = this.selectCamtFormat(dialog);
+        const responses = await this.fetchPages(dialog, (options) =>
+            camtOrder(account, format, { ...options, startDate, endDate }),
+        );
+        return responses.flatMap(({ data }) => textsOf(data, "RespRec", "BookedTrans_Camt")).map(decodeText);
+    }
+
+    /**
+     * The format to request statements in, `undefined` if the bank does not provide camt.052.
+     */
+    private selectCamtFormat(dialog: FinTS4Dialog): string | undefined {
+        const parameters = dialog.bankParameters?.orders.get(CAMT_ORDER);
+        if (parameters === undefined) {
+            return undefined;
+        }
+        const formats = allTexts(parameters).filter((text) => text.includes("camt."));
+        return formats.length === 0 ? CAMT_052_NAMESPACE : formats.find((format) => format.includes("camt.052"));
+    }
+
+    /** The parameters of an order may list the supported formats. */
+    private painFormats(dialog: FinTS4Dialog, name: string, type: string): string[] {
+        return allTexts(dialog.bankParameters?.orders.get(name)).filter((text) => text.includes(type));
+    }
+
+    private selectDirectDebitOrder(
+        parameters: BankParameterData | undefined,
+        scheme: DirectDebitRequest["localInstrument"],
+    ): PaymentOrderName | undefined {
+        const type = scheme === "CORE" ? "" : scheme;
+        return ([2, 1] as const)
+            .map((version): PaymentOrderName => `SubmitPostdatedSEPA${type}SingDirDeb_${version}`)
+            .find((name) => parameters?.orders.has(name));
+    }
+
+    private ensureSupported(dialog: FinTS4Dialog, name: string): void {
+        if (!dialog.bankParameters?.orders.has(name)) {
+            throw new Error(`FinTS 4.1: The bank does not support this order (${name}).`);
+        }
     }
 }

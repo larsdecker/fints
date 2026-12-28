@@ -6,6 +6,7 @@
  * FinTS 4.1 uses XML over HTTP POST.
  */
 import { FinTS4Connection, FinTS4TlsOptions } from "./types";
+import { FINTS_CONTENT_TYPE } from "./constants";
 import { verbose } from "../logger";
 import { fetchWithAgent } from "./agent-request";
 import { RedirectError, rejectRedirect } from "../http-redirect";
@@ -66,11 +67,10 @@ export function createTlsAgent(options: FinTS4TlsOptions): unknown {
 }
 
 /**
- * Redact sensitive credential fields (`<PIN>`, `<TAN>`) in an XML string
- * before writing it to a debug log.
+ * Redact the PIN and TANs in an XML string before writing it to a debug log.
  */
 function redactXmlCredentials(xml: string): string {
-    return xml.replace(/(<PIN>)[^<]*/gi, "$1***").replace(/(<TAN>)[^<]*/gi, "$1***");
+    return xml.replace(/(<(?:[\w.-]+:)?(?:PIN|TAN)(?:\s[^>]*)?>)[^<]*/gi, "$1***");
 }
 
 /**
@@ -107,7 +107,8 @@ export class FinTS4HttpConnection implements FinTS4Connection {
     /**
      * Send an XML request string and return the XML response string.
      */
-    public async send(xmlRequest: string): Promise<string> {
+    public async send(xmlRequest: string, { isRepeatable = true } = {}): Promise<string> {
+        const maxRetries = isRepeatable ? this.maxRetries : 0;
         verbose(`FinTS 4.1: Sending request to ${this.url}`);
         if (this.debug) {
             verbose(`FinTS 4.1 Request XML:\n${redactXmlCredentials(xmlRequest)}`);
@@ -116,7 +117,7 @@ export class FinTS4HttpConnection implements FinTS4Connection {
         let lastError: Error | null = null;
         let attempt = 0;
 
-        while (attempt <= this.maxRetries) {
+        while (attempt <= maxRetries) {
             try {
                 const controller = new AbortController();
                 const timeoutId = setTimeout(() => controller.abort(), this.timeout);
@@ -125,8 +126,9 @@ export class FinTS4HttpConnection implements FinTS4Connection {
                     const httpResponse = await this.request({
                         method: "POST",
                         headers: {
-                            "Content-Type": "application/xml; charset=UTF-8",
-                            "Accept": "application/xml",
+                            "Content-Type": FINTS_CONTENT_TYPE,
+                            "Cache-Control": "no-cache",
+                            "Pragma": "no-cache",
                         },
                         body: xmlRequest,
                         signal: controller.signal,
@@ -158,22 +160,22 @@ export class FinTS4HttpConnection implements FinTS4Connection {
 
                 const isTimeout = (error as Error).name === "AbortError";
 
-                if (attempt <= this.maxRetries) {
+                if (attempt <= maxRetries) {
                     const delay = this.retryDelay * Math.pow(2, attempt - 1);
                     verbose(
-                        `FinTS 4.1: Request failed (attempt ${attempt}/${this.maxRetries + 1}), ` +
+                        `FinTS 4.1: Request failed (attempt ${attempt}/${maxRetries + 1}), ` +
                             `retrying in ${delay}ms: ${(error as Error).message}`,
                     );
                     await new Promise((resolve) => setTimeout(resolve, delay));
                 } else {
                     if (isTimeout) {
                         throw new Error(
-                            `FinTS 4.1: Request timed out after ${this.maxRetries + 1} attempts ` +
+                            `FinTS 4.1: Request timed out after ${maxRetries + 1} attempts ` +
                                 `(timeout: ${this.timeout}ms)`,
                         );
                     }
                     throw new Error(
-                        `FinTS 4.1: Request failed after ${this.maxRetries + 1} attempts: ` + `${lastError.message}`,
+                        `FinTS 4.1: Request failed after ${maxRetries + 1} attempts: ` + `${lastError.message}`,
                     );
                 }
             }

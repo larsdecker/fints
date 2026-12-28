@@ -11,20 +11,20 @@ A client library for communicating with [FinTS servers](https://www.hbci-zka.de/
 
 ---
 
-## ⚠️ FinTS 4.1 / FinTS 4.0 – Experimental Support
+## ⚠️ FinTS 4.1 – Experimental Support
 
-> **Experimental — use with caution in production**
+The library implements the XML-based protocol **FinTS 4.1** (`FinTS4Client`) according to the public specification. It is
+**experimental**, as it has not been tested with a real bank yet:
 
-This library includes an implementation of the **FinTS 4.1 XML-based protocol** (`FinTS4Client`). This support is **experimental** and subject to the following limitations:
+- **Most German banks only offer FinTS 3.0.** No public list of banks with FinTS 4.1 is known. If in doubt, use `PinTanClient`.
+- **The official schemas of FinTS 4.1 are not public.** The messages were derived from the documents of the specification
+  and are checked against [own schemas](packages/fints/src/v4/__tests__/schemas/README.md), which also list the assumptions made.
+- **Supported:** accounts, balances, statements (camt.052 or MT940), holdings, SEPA transfers (also scheduled), SEPA
+  direct debits, TAN methods and media, two-step TAN by `tanCallback`.
+- **Not supported:** signature cards and key files (RAH), encrypted messages, collective orders, standing orders, approval
+  in an app without a TAN (not part of the specification used).
 
-- **FinTS 4.0 is not a widely deployed version.** Most German retail banks still use FinTS 3.0. FinTS 4.1 support is intended for banks and aggregators that have explicitly adopted the XML-based successor format.
-- **Protocol negotiation is best-effort.** The implementation will automatically try fallback versions (`4.1 → 4.0 → 3.0`) when a bank rejects the preferred version, but real-world servers may behave unpredictably.
-- **TAN flows are partially supported.** The interactive two-step TAN flow (PIN+TAN, chipTAN, pushTAN) is implemented via a `tanCallback`, but edge cases — such as HHD/Flickercode visualisation, multi-challenge flows, or bank-specific challenge formats — may require additional handling.
-- **BPD/UPD parsing is partially generic.** The FinTS 4.1 XML structure leaves room for bank-specific element naming. The parser applies fallback strategies, but untested banks may require further mapping.
-- **No write operations.** `FinTS4Client` is currently read-only (accounts, balances, statements). Credit transfers and direct debits are only available via the stable `PinTanClient` (FinTS 3.0).
-- **TLS certificate requirements.** Banks with private CA certificates or strict TLS policies require a custom Node.js `https.Agent`, which must be passed via `fetchOptions`. See [Custom TLS / HTTPS configuration](#-custom-tls--https-configuration-nodejs-only) below.
-
-For production use with the widest bank compatibility, use the **`PinTanClient` (FinTS 3.0)** described in the Quick Start section.
+If your bank offers FinTS 4.1, feedback is very welcome.
 
 ---
 
@@ -33,7 +33,7 @@ For production use with the widest bank compatibility, use the **`PinTanClient` 
 - ✅ **Updated Dependencies**: All dependencies updated to their latest stable versions
 - ✅ **Modern TypeScript**: TypeScript 5.x with improved type safety
 - ✅ **GitHub Actions**: Automated CI/CD pipeline
-- ✅ **FinTS 4.1 (Experimental)**: XML-based protocol with interactive TAN, version negotiation, and improved BPD parsing
+- ✅ **FinTS 4.1 (Experimental)**: XML-based protocol according to the specification, with interactive TAN, transfers and direct debits
 - ✅ **Active Maintenance**: Regular updates and dependency maintenance
 - ✅ **Published as `fints-lib` and `fints-lib-cli`** on npm
 
@@ -102,7 +102,7 @@ const client = new FinTS4Client({
 
 const accounts = await client.accounts();
 const balance = await client.balance(accounts[0]);
-const stmts = await client.camtStatements(accounts[0]);
+const stmts = await client.statements(accounts[0]);
 ```
 
 ### CLI Quick Start
@@ -256,18 +256,16 @@ const devAgent = createTlsAgent({ rejectUnauthorized: false });
 > `NegotiatingClient` with `preferredVersion: "4.1"` or configure TLS at the Node.js
 > process level (e.g. `NODE_EXTRA_CA_CERTS`).
 
-## 🔄 HBCI Version Negotiation (FinTS 4.1)
+## 🔄 Choosing between FinTS 3.0 and 4.1
 
-`FinTS4Client` automatically negotiates the HBCI version with the server:
-
-1. It starts with your `preferredHbciVersion` (default: `"4.1"`).
-2. If the server returns error `9010` (version not supported), it retries with `"4.0"`, then `"3.0"`.
-3. After the sync phase, the client adopts the highest version both sides support.
+`NegotiatingClient` uses FinTS 4.1 if the server supports it and FinTS 3.0 otherwise. To find out, it asks for the
+parameters of the bank, which does not require a login:
 
 ```typescript
-const client = new FinTS4Client({
+const client = new NegotiatingClient({
     // ...
-    preferredHbciVersion: "4.1", // start with 4.1, fall back automatically
+    preferredVersion: "4.1", // default: "3.0"
+    v4Url: "https://banking.example.com/fints41", // if it differs from the URL for FinTS 3.0
 });
 ```
 

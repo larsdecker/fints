@@ -1,462 +1,287 @@
-/**
- * FinTS 4.1 Dialog implementation.
- *
- * Manages the dialog lifecycle for FinTS 4.1 XML-based communication.
- */
-import { FinTS4DialogConfig, FinTS4Connection, FinTS4Response, BankParameterData, TanCallback } from "./types";
-import { buildMessage, XmlSegment } from "./xml-builder";
-import { parseResponse } from "./xml-parser";
-import { TanMethod } from "../tan-method";
-import { BankCapabilities, SEPAAccount } from "../types";
-import { PRODUCT_NAME } from "../constants";
-import { FINTS_VERSION } from "./constants";
-import {
-    buildDialogInitSegment,
-    buildDialogEndSegment,
-    buildSyncSegment,
-    buildTanSegment,
-    buildTanSubmitSegment,
-} from "./segments";
+import { randomBytes } from "crypto";
+import { RedirectError } from "../http-redirect";
 import { verbose } from "../logger";
+import {
+    CODE_ALLOWED_OPTIONS,
+    CODE_APPROVAL_REQUIRED,
+    CODE_NO_APPROVAL_REQUIRED,
+    ONE_STEP_OPTION,
+    FINTS_VERSION,
+} from "./constants";
+import { FinTS4ConnectionError, FinTS4ResponseError, FinTS4TanRequiredError } from "./errors";
+import { approve, Order, submitForApproval } from "./orders";
+import {
+    buildAnonymousRequest,
+    buildStandardRequest,
+    HeaderOptions,
+    LOCATIONS,
+    SignatureOptions,
+    StandardRequestOptions,
+} from "./request-message";
+import { parseResponse } from "./response-message";
+import {
+    BankParameterData,
+    FinTS4Connection,
+    FinTS4DialogConfig,
+    FinTS4OrderResponse,
+    FinTS4Response,
+    TanChallenge,
+    UserParameterData,
+} from "./types";
+import { childrenOf, find } from "./xml";
 
-/** FinTS return code: version not supported. */
-const RETURN_CODE_VERSION_NOT_SUPPORTED = "9010";
-
-/** HBCI versions to try when version negotiation fails, in descending preference order. */
-const FALLBACK_HBCI_VERSIONS = ["4.1", "4.0", "3.0"];
-
-/**
- * Error thrown when the server requires a TAN but no `tanCallback` was configured.
- *
- * Unlike the FinTS 3.0 `TanRequiredError`, this version is simpler: it surfaces
- * only the data needed for the v4 two-step TAN flow.
- */
-export class FinTS4TanRequiredError extends Error {
-    /** The TAN challenge details from the server. */
-    public readonly transactionReference: string;
-    /** The challenge text to display to the user. */
-    public readonly challengeText?: string;
-
-    constructor(transactionReference: string, challengeText?: string) {
-        super(
-            `FinTS 4.1: Server requires a TAN (ref: ${transactionReference}). ` +
-                `Configure a 'tanCallback' to handle interactive TAN challenges.`,
-        );
-        this.transactionReference = transactionReference;
-        this.challengeText = challengeText;
-        if (Error.captureStackTrace) {
-            Error.captureStackTrace(this, FinTS4TanRequiredError);
-        }
-    }
+interface SendOptions extends StandardRequestOptions {
+    challengeFor?: string;
+    tan?: SignatureOptions["tan"];
+    /** `false` if the request must not be sent twice. */
+    isRepeatable?: boolean;
 }
 
 /**
- * A dialog representing a session with a FinTS 4.1 server.
+ * A dialog with the bank ([Formals] III.4), authenticated by PIN and TAN.
+ *
+ * A TAN is always provided in a second step: the first message contains the login or order and requests a challenge,
+ * the second one signs it with the TAN ([PINTAN] II.4).
  */
 export class FinTS4Dialog {
-    /** The bank's identification number. */
-    public blz: string;
-    /** The username or customer ID. */
-    public name: string;
-    /** The PIN. */
-    public pin: string;
-    /** System ID assigned by the server. */
-    public systemId: string;
-    /** Product registration ID. */
-    public productId: string;
-    /** Current message number within the dialog. */
-    public msgNo = 1;
-    /** Dialog ID assigned by the server. */
-    public dialogId = "0";
-    /** TAN methods supported by the server. */
-    public tanMethods: TanMethod[] = [];
-    /** Bank Parameter Data from synchronization. */
-    public bpd?: BankParameterData;
-    /** Supported segment versions (segment type -> max version). */
-    public segmentVersions = new Map<string, number>();
-    /** Whether the bank supports balance queries. */
-    public supportsBalance = false;
-    /** Whether the bank supports account statements. */
-    public supportsStatements = false;
-    /** Whether the bank supports holdings/depot queries. */
-    public supportsHoldings = false;
-    /** Whether the bank supports account listing. */
-    public supportsAccounts = true;
-    /** Supported camt formats. */
-    public supportedCamtFormats: string[] = [];
-    /** Supported pain formats. */
-    public painFormats: string[] = [];
-    /** The version for balance segment. */
-    public balanceVersion = 1;
-    /** The version for account statement segment. */
-    public statementVersion = 1;
-    /** The version for holdings segment. */
-    public holdingsVersion = 1;
-    /** The version for TAN segment. */
-    public tanVersion = 1;
-    /** Security function to use. */
-    public securityFunction = "999";
-    /** Minimum signatures required for statements. */
-    public statementsMinSignatures = 0;
-    /** Minimum signatures required for balance. */
-    public balanceMinSignatures = 0;
-    /**
-     * The HBCI protocol version string used in outgoing messages.
-     * Updated during version negotiation when the bank rejects the preferred version.
-     */
-    public hbciVersion: string = FINTS_VERSION;
-    /** Optional callback for interactive TAN challenges. */
-    public tanCallback?: TanCallback;
+    /** Bank parameter data, provided by the anonymous dialog or the login. */
+    public bankParameters?: BankParameterData;
+    /** User parameter data, provided by the login. */
+    public userParameters?: UserParameterData;
+    /** The security function used for the whole dialog. */
+    public tanMethodId?: string;
 
-    /** The connection to the server. */
-    private connection: FinTS4Connection;
+    private readonly userReference = randomBytes(15).toString("hex");
+    private bankReference?: string;
+    private messageNumber = 0;
+    private isActive = false;
 
-    constructor(config: FinTS4DialogConfig, connection: FinTS4Connection) {
-        this.blz = config.blz;
-        this.name = config.name;
-        this.pin = config.pin;
-        this.systemId = config.systemId || "0";
-        this.productId = config.productId || PRODUCT_NAME;
-        this.connection = connection;
-        this.tanCallback = config.tanCallback;
+    constructor(
+        private readonly config: FinTS4DialogConfig,
+        private readonly connection: FinTS4Connection,
+    ) {
+        this.tanMethodId = config.tanMethodId;
     }
 
     /**
-     * Send an XML request to the server and parse the response.
-     *
-     * When the server responds with a TAN challenge (return code `0030`) and a
-     * `tanCallback` is configured, the challenge is automatically resolved:
-     * the callback is invoked, and the TAN is submitted in a follow-up message.
-     * If no `tanCallback` is configured, a `FinTS4TanRequiredError` is thrown.
+     * Fetch the bank parameters without logging in. Such a dialog only consists of a single message.
      */
-    public async send(
-        segments: XmlSegment[],
-        options?: { pin?: string; tan?: string; account?: SEPAAccount },
-    ): Promise<FinTS4Response> {
-        const xmlRequest = buildMessage({
-            msgNo: this.msgNo,
-            dialogId: this.dialogId,
-            segments,
-            blz: this.blz,
-            name: this.name,
-            pin: options?.pin ?? this.pin,
-            systemId: this.systemId,
-            productId: this.productId,
-            tan: options?.tan,
-            securityFunction: this.securityFunction,
-            hbciVersion: this.hbciVersion,
+    public async fetchBankParameters(): Promise<BankParameterData> {
+        const request = buildAnonymousRequest(this.nextHeader(), { productId: this.config.productId });
+        const response = this.ensureSuccess(await this.exchange(request, true));
+        if (!response.bankParameters) {
+            throw new Error("FinTS 4.1: The bank did not provide its parameters.");
+        }
+        return response.bankParameters;
+    }
+
+    /**
+     * Ask for the TAN procedures the user may use. Such a dialog only consists of a single message.
+     */
+    public async fetchAllowedTanMethodIds(): Promise<string[]> {
+        this.tanMethodId = ONE_STEP_OPTION;
+        const response = await this.send({ init: this.initOptions(), terminate: true });
+        const allowed = this.allowedTanMethodIds(response);
+        if (allowed.length === 0) {
+            this.ensureSuccess(response);
+        }
+        return allowed;
+    }
+
+    /**
+     * Log in.
+     */
+    public async init(): Promise<void> {
+        const isScaSupported = (this.bankParameters?.scaForLogin ?? "unsupported") !== "unsupported";
+        const response = await this.send({
+            init: this.initOptions(),
+            challengeFor: isScaSupported ? LOCATIONS.identification : undefined,
         });
-
-        verbose(`FinTS 4.1 sending message #${this.msgNo} to dialog ${this.dialogId}`);
-        const responseXml = await this.connection.send(xmlRequest);
-        const response = parseResponse(responseXml, options?.account);
-
-        if (response.dialogId && response.dialogId !== "0") {
-            this.dialogId = response.dialogId;
+        this.ensureSuccess(response);
+        this.isActive = !response.isTerminated;
+        if (this.isApprovalRequired(response)) {
+            await this.approveByTan(response, response.tanRequests[0]?.orderReference);
         }
-
-        if (!response.success) {
-            const errors = response.returnValues
-                .filter((rv) => rv.isError)
-                .map((rv) => `${rv.code}: ${rv.message}`)
-                .join("; ");
-            throw new Error(`FinTS 4.1 request failed: ${errors}`);
-        }
-
-        this.msgNo++;
-
-        // Handle interactive TAN challenge
-        if (response.tanRequired && response.tanChallenge) {
-            return this.handleTanChallenge(response);
-        }
-
-        return response;
     }
 
     /**
-     * Handle a TAN challenge from the server.
-     *
-     * Invokes `tanCallback` if configured and submits the TAN, then returns
-     * the server's final response. Throws `FinTS4TanRequiredError` if no callback
-     * is configured.
+     * Log in, execute a single order which does not need any approval and end the dialog, all by a single message.
      */
-    private async handleTanChallenge(challengeResponse: FinTS4Response): Promise<FinTS4Response> {
-        const challenge = challengeResponse.tanChallenge!;
-
-        if (!this.tanCallback) {
-            throw new FinTS4TanRequiredError(challenge.transactionReference, challenge.challengeText);
-        }
-
-        verbose(
-            `FinTS 4.1: TAN challenge received (ref: ${challenge.transactionReference}). ` + `Invoking tanCallback.`,
-        );
-
-        const tan = await this.tanCallback(challenge);
-
-        // Submit the TAN in a new message within the same dialog
-        const tanSegments: XmlSegment[] = [
-            buildTanSubmitSegment({
-                segNo: 1,
-                version: this.tanVersion,
-                transactionReference: challenge.transactionReference,
-            }),
-        ];
-
-        const xmlRequest = buildMessage({
-            msgNo: this.msgNo,
-            dialogId: this.dialogId,
-            segments: tanSegments,
-            blz: this.blz,
-            name: this.name,
-            pin: this.pin,
-            systemId: this.systemId,
-            productId: this.productId,
-            tan,
-            securityFunction: this.securityFunction,
-            hbciVersion: this.hbciVersion,
+    public async executeIsolated(order: Order): Promise<FinTS4OrderResponse> {
+        const isScaSupported = (this.bankParameters?.scaForLogin ?? "unsupported") !== "unsupported";
+        const response = await this.send({
+            init: this.initOptions(),
+            order: order.xml,
+            terminate: true,
+            // Refers to the order instead of the login to get along without approval ([PINTAN] II.4.2.1.3).
+            challengeFor: isScaSupported ? LOCATIONS.order : undefined,
         });
-
-        verbose(`FinTS 4.1 submitting TAN for reference ${challenge.transactionReference}`);
-        const responseXml = await this.connection.send(xmlRequest);
-        const response = parseResponse(responseXml);
-
-        if (response.dialogId && response.dialogId !== "0") {
-            this.dialogId = response.dialogId;
-        }
-
-        if (!response.success) {
-            const errors = response.returnValues
-                .filter((rv) => rv.isError)
-                .map((rv) => `${rv.code}: ${rv.message}`)
-                .join("; ");
-            throw new Error(`FinTS 4.1 TAN submission failed: ${errors}`);
-        }
-
-        this.msgNo++;
-        return response;
+        return this.orderResponse(this.ensureSuccess(response));
     }
 
     /**
-     * Perform synchronization to obtain system ID, BPD, UPD, and TAN methods.
-     *
-     * If the server rejects the HBCI version with error `9010`, the dialog
-     * automatically retries with the next version in the fallback list.
+     * Execute an order. Asks for a TAN if required.
      */
-    public async sync(): Promise<FinTS4Response> {
-        const versionsToTry = this.buildVersionCandidates();
-
-        for (let i = 0; i < versionsToTry.length; i++) {
-            const version = versionsToTry[i];
-            this.hbciVersion = version;
-
-            try {
-                return await this.doSync();
-            } catch (err) {
-                const msg = (err as Error).message || "";
-                const isVersionError = msg.includes(RETURN_CODE_VERSION_NOT_SUPPORTED);
-
-                if (isVersionError && i < versionsToTry.length - 1) {
-                    verbose(`FinTS 4.1: Server rejected version ${version}, retrying with next version.`);
-                    // Reset dialog state before retry
-                    this.dialogId = "0";
-                    this.msgNo = 1;
-                    continue;
-                }
-                throw err;
-            }
+    public async execute(order: Order): Promise<FinTS4OrderResponse> {
+        const content = this.mayNeedTan(order)
+            ? { order: submitForApproval(order), challengeFor: LOCATIONS.order }
+            : { order: order.xml };
+        const response = this.ensureSuccess(await this.send({ ...content, isRepeatable: !order.isPayment }));
+        if (!this.isApprovalRequired(response)) {
+            return this.orderResponse(response);
         }
-
-        // Should never reach here
-        throw new Error("FinTS 4.1: Exhausted all HBCI version candidates without success.");
+        const orderReference = this.stringOf(response, "DistSigsID") ?? response.tanRequests[0]?.orderReference;
+        return this.orderResponse(await this.approveByTan(response, orderReference));
     }
 
     /**
-     * Build the list of HBCI versions to try, starting from the current `hbciVersion`.
-     */
-    private buildVersionCandidates(): string[] {
-        const startIdx = FALLBACK_HBCI_VERSIONS.indexOf(this.hbciVersion);
-        if (startIdx === -1) {
-            return [this.hbciVersion, ...FALLBACK_HBCI_VERSIONS];
-        }
-        return FALLBACK_HBCI_VERSIONS.slice(startIdx);
-    }
-
-    /**
-     * Internal sync implementation (one attempt, one version).
-     */
-    private async doSync(): Promise<FinTS4Response> {
-        const segments: XmlSegment[] = [
-            buildDialogInitSegment({
-                segNo: 1,
-                blz: this.blz,
-                name: this.name,
-                systemId: "0",
-                productId: this.productId,
-                hbciVersion: this.hbciVersion,
-            }),
-            buildSyncSegment({ segNo: 2, mode: 0 }),
-        ];
-
-        const response = await this.send(segments, { pin: this.pin });
-
-        // Update system ID
-        if (response.systemId) {
-            this.systemId = response.systemId;
-        }
-
-        // Update BPD
-        if (response.bpd) {
-            this.bpd = response.bpd;
-        }
-
-        // Update TAN methods
-        if (response.tanMethods && response.tanMethods.length > 0) {
-            this.tanMethods = response.tanMethods;
-            // Update security function
-            // Use the first TAN method's security function if 999 is not available
-            const hasDefaultMethod = this.tanMethods.some((m) => m.securityFunction === "999");
-            if (!hasDefaultMethod && this.tanMethods.length > 0) {
-                this.securityFunction = this.tanMethods[0].securityFunction!;
-            }
-        }
-
-        // Update segment versions
-        if (response.segmentVersions) {
-            this.segmentVersions = response.segmentVersions;
-        }
-
-        // Determine capabilities and min-signature requirements
-        this.updateCapabilities();
-
-        // Update supported formats
-        if (response.supportedCamtFormats) {
-            this.supportedCamtFormats = response.supportedCamtFormats;
-        }
-        if (response.painFormats) {
-            this.painFormats = response.painFormats;
-        }
-
-        // Negotiate HBCI version from bank's supported-versions list
-        if (response.supportedHbciVersions && response.supportedHbciVersions.length > 0) {
-            const negotiated = this.negotiateVersion(response.supportedHbciVersions);
-            if (negotiated) {
-                this.hbciVersion = negotiated;
-                if (this.bpd) {
-                    this.bpd.negotiatedVersion = negotiated;
-                }
-                verbose(`FinTS 4.1: Negotiated HBCI version ${negotiated}`);
-            }
-        }
-
-        // End the sync dialog
-        await this.end();
-
-        return response;
-    }
-
-    /**
-     * Select the highest mutually supported HBCI version.
-     * Returns undefined if no match is found.
-     */
-    private negotiateVersion(serverVersions: string[]): string | undefined {
-        for (const candidate of FALLBACK_HBCI_VERSIONS) {
-            if (serverVersions.includes(candidate)) {
-                return candidate;
-            }
-        }
-        return undefined;
-    }
-
-    /**
-     * Initialize a new dialog for performing business transactions.
-     */
-    public async init(): Promise<FinTS4Response> {
-        const segments: XmlSegment[] = [
-            buildDialogInitSegment({
-                segNo: 1,
-                blz: this.blz,
-                name: this.name,
-                systemId: this.systemId,
-                productId: this.productId,
-                hbciVersion: this.hbciVersion,
-            }),
-        ];
-
-        // Add TAN segment if supported
-        if (this.tanVersion >= 1 && this.tanMethods.length > 0) {
-            segments.push(
-                buildTanSegment({
-                    segNo: 2,
-                    version: this.tanVersion,
-                    process: "4",
-                }),
-            );
-        }
-
-        const response = await this.send(segments, { pin: this.pin });
-        return response;
-    }
-
-    /**
-     * End the current dialog.
+     * Log out. Never fails, as the result of the orders does not depend on it.
      */
     public async end(): Promise<void> {
+        if (!this.isActive) {
+            return;
+        }
+        this.isActive = false;
         try {
-            await this.send([buildDialogEndSegment({ segNo: 1, dialogId: this.dialogId })], { pin: this.pin });
-        } finally {
-            this.dialogId = "0";
-            this.msgNo = 1;
+            await this.send({ terminate: true });
+        } catch (error) {
+            verbose(`FinTS 4.1: Could not end the dialog: ${(error as Error).message}`);
         }
     }
 
     /**
-     * Update capability flags based on segment versions received during sync.
-     * Also updates min-signature requirements from BPD params.
+     * Whether to submit an order for approval. The bank finally decides by its answer, whether a TAN is necessary.
      */
-    private updateCapabilities(): void {
-        const balVer = this.segmentVersions.get("Balance") || this.segmentVersions.get("HISALS") || 0;
-        this.supportsBalance = balVer > 0;
-        if (balVer > 0) this.balanceVersion = balVer;
+    public mayNeedTan({ name, isPayment }: Pick<Order, "name" | "isPayment">): boolean {
+        return this.bankParameters?.tanRequired.get(name) ?? isPayment ?? false;
+    }
 
-        const stmtVer =
-            this.segmentVersions.get("AccountStatement") ||
-            this.segmentVersions.get("HIKAZS") ||
-            this.segmentVersions.get("HICAZS") ||
-            0;
-        this.supportsStatements = stmtVer > 0;
-        if (stmtVer > 0) this.statementVersion = stmtVer;
+    private initOptions() {
+        return { productId: this.config.productId, bankParametersVersion: this.bankParameters?.version };
+    }
 
-        const holdingsVer = this.segmentVersions.get("Holdings") || this.segmentVersions.get("HIWPDS") || 0;
-        this.supportsHoldings = holdingsVer > 0;
-        if (holdingsVer > 0) this.holdingsVersion = holdingsVer;
+    private nextHeader(): HeaderOptions {
+        const { bankReference, userReference } = this;
+        return { blz: this.config.blz, bankReference, userReference, messageNumber: ++this.messageNumber };
+    }
 
-        const tanVer = this.segmentVersions.get("TAN") || this.segmentVersions.get("HITANS") || 0;
-        if (tanVer > 0) this.tanVersion = tanVer;
-
-        // Update min-signature requirements from BPD
-        if (this.bpd?.minSignaturesBalance != null) {
-            this.balanceMinSignatures = this.bpd.minSignaturesBalance;
+    private async send({ challengeFor, tan, isRepeatable, ...content }: SendOptions): Promise<FinTS4Response> {
+        if (!this.tanMethodId) {
+            throw new Error("FinTS 4.1: No TAN method selected.");
         }
-        if (this.bpd?.minSignaturesStatement != null) {
-            this.statementsMinSignatures = this.bpd.minSignaturesStatement;
+        const method = this.bankParameters?.tanMethods.find(({ id }) => id === this.tanMethodId);
+        const isMediumAllowed = this.tanMethodId !== ONE_STEP_OPTION && method?.mediumName !== "forbidden";
+        const request = buildStandardRequest(
+            this.nextHeader(),
+            {
+                ...this.config,
+                option: this.tanMethodId,
+                tanMedium: isMediumAllowed ? this.config.tanMedium : undefined,
+                timestamp: new Date(),
+                challengeFor,
+                tan,
+            },
+            content,
+        );
+        // A TAN is only valid once.
+        return this.exchange(request, (isRepeatable ?? true) && !tan);
+    }
+
+    private async exchange(request: string, isRepeatable: boolean): Promise<FinTS4Response> {
+        let response: FinTS4Response;
+        try {
+            response = parseResponse(await this.connection.send(request, { isRepeatable }));
+        } catch (error) {
+            this.isActive = false;
+            if (error instanceof RedirectError) {
+                throw error;
+            }
+            const { message } = error as Error;
+            throw new FinTS4ConnectionError(
+                message.startsWith("FinTS 4.1") ? message : `FinTS ${FINTS_VERSION}: ${message}`,
+                error,
+            );
         }
+        this.bankReference ??= response.bankReference;
+        this.bankParameters = response.bankParameters ?? this.bankParameters;
+        this.userParameters = response.userParameters ?? this.userParameters;
+        if (response.isTerminated) {
+            this.isActive = false;
+        }
+        for (const { code, message } of response.returnValues) {
+            verbose(`FinTS 4.1: [${code}] ${message}`);
+        }
+        return response;
+    }
+
+    private ensureSuccess(response: FinTS4Response): FinTS4Response {
+        if (response.returnValues.some(({ isError }) => isError)) {
+            throw new FinTS4ResponseError(response);
+        }
+        if (response.returnValues.length === 0) {
+            throw new FinTS4ConnectionError("FinTS 4.1: The answer of the bank does not contain any status.");
+        }
+        return response;
+    }
+
+    private isApprovalRequired({ returnValues }: FinTS4Response): boolean {
+        const hasCode = (code: string) => returnValues.some((value) => value.code === code);
+        return hasCode(CODE_APPROVAL_REQUIRED) && !hasCode(CODE_NO_APPROVAL_REQUIRED);
     }
 
     /**
-     * Get the bank capabilities based on the synchronization data.
+     * Ask the user for the TAN and sign the login or order with it.
      */
-    public get capabilities(): BankCapabilities {
-        return {
-            supportsAccounts: true,
-            supportsBalance: this.supportsBalance,
-            supportsTransactions: this.supportsStatements,
-            supportsHoldings: this.supportsHoldings,
-            supportsStandingOrders: false, // Not yet implemented in v4.1
-            supportsCreditTransfer: false, // Read-only for now
-            supportsDirectDebit: false, // Read-only for now
-            supportsScheduledCreditTransfer: false, // Not yet implemented in v4.1
-            requiresTanForTransactions: this.statementsMinSignatures > 0,
-            requiresTanForBalance: this.balanceMinSignatures > 0,
+    private async approveByTan(response: FinTS4Response, orderReference?: string): Promise<FinTS4Response> {
+        const [request] = response.tanRequests;
+        if (!orderReference) {
+            throw new Error("FinTS 4.1: The bank requires a TAN, but did not provide a reference for it.");
+        }
+        const challenge: TanChallenge = {
+            challengeText: request?.challenge,
+            challengeHhd: request?.challengeHhd,
+            validUntil: request?.validUntil,
+            transactionReference: orderReference,
+            tanMethodId: this.tanMethodId,
+            tanMedium: this.config.tanMedium,
         };
+        if (!this.config.tanCallback) {
+            throw new FinTS4TanRequiredError(challenge);
+        }
+        const value = (await this.config.tanCallback(challenge))?.trim();
+        if (!value) {
+            throw new FinTS4TanRequiredError(challenge);
+        }
+        const tan = { value, orderReference: request?.orderReference };
+        return this.ensureSuccess(await this.send({ order: approve(orderReference), tan }));
+    }
+
+    private allowedTanMethodIds(response: FinTS4Response): string[] {
+        const allowed = response.returnValues
+            .filter(({ code }) => code === CODE_ALLOWED_OPTIONS)
+            .flatMap(({ parameters }) => parameters);
+        // One-step procedures do not provide strong authentication.
+        return [...allowed, ...(response.userParameters?.allowedTanMethodIds ?? [])].filter(
+            (id) => /^9\d\d$/.test(id) && id !== ONE_STEP_OPTION,
+        );
+    }
+
+    private stringOf(response: FinTS4Response, name: string): string | undefined {
+        const value = find(response.orders[0]?.data, name);
+        return typeof value === "string" && value ? value : undefined;
+    }
+
+    /**
+     * The answer to the actual order, which is wrapped if the order was submitted for approval.
+     */
+    private orderResponse(response: FinTS4Response): FinTS4OrderResponse {
+        const [order] = response.orders;
+        // Values of the message only confirm its receipt, not the execution of the order.
+        const returnValues = order?.returnValues ?? [];
+        if (!order?.name?.startsWith("DistSigs")) {
+            return { ...order, returnValues };
+        }
+        const [name, data] = childrenOf(find(order.data, "ResponseData"))[0] ?? [];
+        return { returnValues, name, data };
     }
 }
