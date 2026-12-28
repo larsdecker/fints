@@ -585,17 +585,31 @@ export abstract class Client {
         return segments.map((s) => s.standingOrder);
     }
 
+    /**
+     * Submit a SEPA credit transfer.
+     *
+     * If the login requires a TAN, a {@link TanRequiredError} without a `creditTransferSubmission` is thrown. Nothing was
+     * submitted then: Complete the login and call this method again with the authenticated dialog.
+     *
+     * @param account The debtor SEPA account.
+     * @param request The credit transfer details.
+     * @param existingDialog Optionally reuse an already authenticated dialog instance, e.g. if the login required a TAN.
+     *                       It stays open, unless the order itself requires a TAN or a confirmation.
+     */
     public async creditTransfer(
         account: SEPAAccount,
         request: CreditTransferRequest,
+        existingDialog?: Dialog,
     ): Promise<CreditTransferSubmission> {
         validateCreditTransfer(request, account);
-        const dialog = this.createDialog();
-        await this.synchronizeDialog(dialog);
-        await dialog.init();
+        const dialog = existingDialog ?? this.createDialog();
+        if (!existingDialog) {
+            await this.synchronizeDialog(dialog);
+            await dialog.init();
+        }
         const descriptor = selectPain001Descriptor(dialog.painFormats);
         const submission = buildCreditTransferSubmission(request, account, descriptor);
-        return this.submitTransfer(dialog, { orderType: "HKCCS", account }, submission);
+        return this.submitTransfer(dialog, { orderType: "HKCCS", account }, submission, !existingDialog);
     }
 
     /**
@@ -611,7 +625,7 @@ export abstract class Client {
         const dialog = this.createDialog(savedDialog);
         // Also prevent a second confirmation with the same object, as it would submit the transfer again.
         (savedDialog as Partial<Dialog>).pendingTransfer = undefined;
-        return this.confirmPayee(dialog, submission);
+        return this.confirmPayee(dialog, submission, true);
     }
 
     /**
@@ -699,13 +713,14 @@ export abstract class Client {
         dialog: Dialog,
         order: TransferOrder,
         submission: CreditTransferSubmission,
+        shouldEndDialog: boolean,
     ): Promise<CreditTransferSubmission> {
         if (dialog.vopOrders.includes(order.orderType)) {
-            return this.submitVerifiedTransfer(dialog, order, submission);
+            return this.submitVerifiedTransfer(dialog, order, submission, shouldEndDialog);
         }
         const request = this.createRequest(dialog, this.transferSegments(dialog, order, submission, 3));
         const response = await this.sendTransfer(dialog, request, submission);
-        return this.finishTransfer(dialog, request, response, submission);
+        return this.finishTransfer(dialog, request, response, submission, shouldEndDialog);
     }
 
     /**
@@ -720,6 +735,7 @@ export abstract class Client {
         dialog: Dialog,
         order: TransferOrder,
         submission: CreditTransferSubmission,
+        shouldEndDialog: boolean,
     ): Promise<CreditTransferSubmission> {
         const { vopReportFormats: reportFormats } = dialog;
         const check = new VopCheck();
@@ -758,7 +774,7 @@ export abstract class Client {
             submission.vopResult = check.getResult(dialog.vopNoticeStructured);
         }
         if (!isRefused && (!isConfirmationNeeded || !hasResult)) {
-            return this.finishTransfer(dialog, request, response, submission, true);
+            return this.finishTransfer(dialog, request, response, submission, shouldEndDialog, true);
         }
         if (!vopId) {
             throw new TransferOutcomeUnknownError("The bank did not complete the check of the payee.", submission);
@@ -766,11 +782,11 @@ export abstract class Client {
         const isMatch = submission.vopResult.result === "match";
         if (isMatch && !isRefused && dialog.getTanChallenge(request, response, true)) {
             dialog.vopIdForTan = vopId;
-            return this.finishTransfer(dialog, request, response, submission, true);
+            return this.finishTransfer(dialog, request, response, submission, shouldEndDialog, true);
         }
         dialog.pendingTransfer = { ...order, vopId, isHeld: isMatch && !isRefused && returnValues.has("3076") };
         if (isMatch) {
-            return this.confirmPayee(dialog, submission);
+            return this.confirmPayee(dialog, submission, shouldEndDialog);
         }
         throw new VopConfirmationRequiredError(submission.vopResult, dialog, submission);
     }
@@ -778,6 +794,7 @@ export abstract class Client {
     private async confirmPayee(
         dialog: Dialog,
         submission: CreditTransferSubmission,
+        shouldEndDialog: boolean,
     ): Promise<CreditTransferSubmission> {
         const { pendingTransfer } = dialog;
         if (!pendingTransfer) {
@@ -791,7 +808,7 @@ export abstract class Client {
             ...(isHeld ? [] : this.transferSegments(dialog, pendingTransfer, submission, 4)),
         ]);
         const response = await this.sendTransfer(dialog, request, submission);
-        return this.finishTransfer(dialog, request, response, submission);
+        return this.finishTransfer(dialog, request, response, submission, shouldEndDialog);
     }
 
     /**
@@ -805,6 +822,7 @@ export abstract class Client {
         request: Request,
         response: Response,
         submission: CreditTransferSubmission,
+        shouldEndDialog: boolean,
         isVerified = false,
     ): Promise<CreditTransferSubmission> {
         let challenge: TanRequiredError | undefined;
@@ -831,10 +849,12 @@ export abstract class Client {
         }
         const approval = request.segments.find((segment) => segment.type === "HKTAN");
         this.applyAcknowledgement(submission, response, (order ?? approval)?.segNo);
-        try {
-            await dialog.end();
-        } catch {
-            // The transfer was accepted, this must not look like a failure.
+        if (shouldEndDialog) {
+            try {
+                await dialog.end();
+            } catch {
+                // The transfer was accepted, this must not look like a failure.
+            }
         }
         return submission;
     }
@@ -857,11 +877,28 @@ export abstract class Client {
         submission.status = codes.includes("0020") && !codes.includes("0010") ? "executed" : "received";
     }
 
-    public async directDebit(account: SEPAAccount, request: DirectDebitRequest): Promise<DirectDebitSubmission> {
+    /**
+     * Submit a SEPA direct debit.
+     *
+     * If the login requires a TAN, a {@link TanRequiredError} without a `directDebitSubmission` is thrown. Nothing was
+     * submitted then: Complete the login and call this method again with the authenticated dialog.
+     *
+     * @param account The creditor SEPA account.
+     * @param request The direct debit details.
+     * @param existingDialog Optionally reuse an already authenticated dialog instance, e.g. if the login required a TAN.
+     *                       It stays open, unless the order itself requires a TAN or a confirmation.
+     */
+    public async directDebit(
+        account: SEPAAccount,
+        request: DirectDebitRequest,
+        existingDialog?: Dialog,
+    ): Promise<DirectDebitSubmission> {
         validateDirectDebit(request, account);
-        const dialog = this.createDialog();
-        await this.synchronizeDialog(dialog);
-        await dialog.init();
+        const dialog = existingDialog ?? this.createDialog();
+        if (!existingDialog) {
+            await this.synchronizeDialog(dialog);
+            await dialog.init();
+        }
         const descriptor = selectPain008Descriptor(dialog.painFormats);
         const submission = buildDirectDebitSubmission(request, account, descriptor);
         const segments: Segment<any>[] = [
@@ -885,13 +922,14 @@ export abstract class Client {
                 }),
             );
         }
-        return this.sendDirectDebit(dialog, this.createRequest(dialog, segments), submission);
+        return this.sendDirectDebit(dialog, this.createRequest(dialog, segments), submission, !existingDialog);
     }
 
     private async sendDirectDebit(
         dialog: Dialog,
         request: Request,
         submission: DirectDebitSubmission,
+        shouldEndDialog: boolean,
     ): Promise<DirectDebitSubmission> {
         const createUnknownError = (reason: string, cause?: unknown) =>
             new DirectDebitOutcomeUnknownError(reason, submission, cause);
@@ -911,10 +949,12 @@ export abstract class Client {
         }
         // Either the order itself or the HKTAN submitting the TAN.
         this.applyAcknowledgement(submission, response, request.segments[0].segNo);
-        try {
-            await dialog.end();
-        } catch {
-            // The direct debit was accepted, this must not look like a failure.
+        if (shouldEndDialog) {
+            try {
+                await dialog.end();
+            } catch {
+                // The direct debit was accepted, this must not look like a failure.
+            }
         }
         return submission;
     }
@@ -952,7 +992,7 @@ export abstract class Client {
         const request = this.createRequest(dialog, segments, tan);
         const response = await this.sendTransfer(dialog, request, submission);
         dialog.vopIdForTan = undefined;
-        return this.finishTransfer(dialog, request, response, submission);
+        return this.finishTransfer(dialog, request, response, submission, true);
     }
 
     public async completeDirectDebit(
@@ -973,7 +1013,7 @@ export abstract class Client {
                 medium: dialog.hktanMedium,
             }),
         ];
-        return this.sendDirectDebit(dialog, this.createRequest(dialog, segments, tan), submission);
+        return this.sendDirectDebit(dialog, this.createRequest(dialog, segments, tan), submission, true);
     }
 
     /**
@@ -1065,22 +1105,29 @@ export abstract class Client {
      *
      * @param account The debtor SEPA account.
      * @param request The scheduled credit transfer details (must include `executionDate`).
+     * @param existingDialog Optionally reuse an already authenticated dialog instance, e.g. if the login required a TAN.
+     *                       It stays open, unless the order itself requires a TAN or a confirmation.
      * @return Submission metadata including the bank-assigned task ID.
      */
     public async scheduledCreditTransfer(
         account: SEPAAccount,
         request: ScheduledCreditTransferRequest,
+        existingDialog?: Dialog,
     ): Promise<ScheduledCreditTransferSubmission> {
         validateCreditTransfer(request, account);
-        const dialog = this.createDialog();
-        await this.synchronizeDialog(dialog);
+        const dialog = existingDialog ?? this.createDialog();
+        if (!existingDialog) {
+            await this.synchronizeDialog(dialog);
+        }
         if (!dialog.supportsScheduledCreditTransfer) {
             throw new Error("Scheduled credit transfers (HKCSE) are not supported by this bank.");
         }
-        await dialog.init();
+        if (!existingDialog) {
+            await dialog.init();
+        }
         const descriptor = selectPain001Descriptor(dialog.painFormats);
         const submission = buildCreditTransferSubmission(request, account, descriptor);
-        return this.submitTransfer(dialog, { orderType: "HKCSE", account }, submission);
+        return this.submitTransfer(dialog, { orderType: "HKCSE", account }, submission, !existingDialog);
     }
 
     /**

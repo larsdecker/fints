@@ -1,8 +1,8 @@
 import { Command, command, metadata, option } from "clime";
 import { PinTanClient, DirectDebitRequest, DirectDebitSubmission, TanRequiredError } from "fints-lib";
+import { login, logout, prompt } from "../login";
 import { setLevel } from "../logger";
 import { BaseConfig } from "../config";
-import * as readline from "readline";
 
 export class DirectDebitCommandOptions extends BaseConfig {
     @option({ required: true, name: "account-iban", description: "IBAN of the creditor account." })
@@ -66,16 +66,6 @@ export class DirectDebitCommandOptions extends BaseConfig {
     public tan?: string;
 }
 
-function prompt(question: string): Promise<string> {
-    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-    return new Promise((resolve) => {
-        rl.question(question, (answer) => {
-            rl.close();
-            resolve(answer.trim());
-        });
-    });
-}
-
 @command({ description: "Submit a SEPA direct debit." })
 export default class extends Command {
     @metadata
@@ -109,7 +99,8 @@ export default class extends Command {
 
         setLevel(verbose);
         const client = new PinTanClient(config);
-        const accounts = await client.accounts();
+        const session = await login(client);
+        const { accounts, dialog } = session;
         const account = accounts.find((current: any) => current.iban === accountIban);
         if (!account) {
             console.error("No account with specified IBAN found.");
@@ -170,7 +161,8 @@ export default class extends Command {
         };
 
         try {
-            const submission = await client.directDebit(account, request);
+            const submission = await client.directDebit(account, request, dialog);
+            await logout(session);
             console.info(serializer(submission));
         } catch (error) {
             if (error instanceof TanRequiredError) {
@@ -182,6 +174,7 @@ export default class extends Command {
                 if (challenge.isDecoupledTan()) {
                     console.info("Please approve the direct debit in your banking app.");
                     await client.handleDecoupledTanChallenge(challenge);
+                    await logout(session);
                     console.info(serializer(challenge.directDebitSubmission));
                     return;
                 }

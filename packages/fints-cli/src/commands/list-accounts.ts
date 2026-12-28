@@ -1,4 +1,5 @@
 import { PinTanClient } from "fints-lib";
+import { login, logout } from "../login";
 import { setLevel } from "../logger";
 import { Command, command, metadata } from "clime";
 import { BaseConfig } from "../config";
@@ -10,7 +11,8 @@ export default class extends Command {
     public async execute({ verbose, json, serializer, ...config }: BaseConfig) {
         setLevel(verbose);
         const client = new PinTanClient(config);
-        const accounts = await client.accounts();
-        console.info(serializer(accounts));
+        const session = await login(client);
+        await logout(session);
+        console.info(serializer(session.accounts));
     }
 }

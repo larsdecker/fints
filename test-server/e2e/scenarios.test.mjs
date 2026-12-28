@@ -212,6 +212,40 @@ test("streng: Login und Saldo nach Spezifikation", async () => {
     }
 });
 
+test("Login mit Freigabe: Aufträge laufen im selben Dialog weiter", async () => {
+    const iban = await erikaIban();
+    const order = { ...transfer, creditor: { ...transfer.creditor, iban } };
+    const debit = {
+        creditorName: "Max Mustermann",
+        creditorId: "DE98ZZZ09999999999",
+        debtor: { name: "Erika Musterfrau", iban },
+        amount: 5,
+        mandateId: "M1",
+        mandateSignatureDate: daysAgo(10),
+        requestedCollectionDate: daysAgo(-5),
+    };
+    const before = await balanceOf("erika");
+    const push = client("push-login-auto");
+    const tan = client("tan-login");
+    const login = await tanError(push.creditTransfer({ iban: "DE69123456781000000001", bic: "FAKEDE00XXX" }, order));
+    assert.equal(login.creditTransferSubmission, undefined);
+    assert.equal(await balanceOf("erika"), before);
+    await push.handleDecoupledTanChallenge(login);
+    const err = await tanError(tan.accounts());
+    for (const [c, dialog] of [
+        [push, login.dialog],
+        [tan, await tan.completeLogin(err.dialog, err.transactionReference, "123456")],
+    ]) {
+        const [giro] = await c.accounts(dialog);
+        for (let i = 0; i < 2; i++) assert.ok((await c.creditTransfer(giro, order, dialog)).taskId);
+        assert.match((await c.directDebit(giro, debit, dialog)).taskId, /^AUFTRAG-/);
+        await dialog.end();
+    }
+    assert.ok(Math.abs((await balanceOf("erika")) - before - 4 * order.amount) < 0.005);
+    const hints = (await api("GET", "/api/messages")).flatMap((m) => m.hints);
+    assert.deepEqual(hints, []);
+});
+
 test("push-login-auto: Nachrichtennummern sind lückenlos", async () => {
     const c = client("push-login-auto");
     await c.handleDecoupledTanChallenge(await tanError(c.accounts()));

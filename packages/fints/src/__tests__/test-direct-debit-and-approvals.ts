@@ -239,3 +239,55 @@ describe("outcome of a direct debit", () => {
         expect((await client.directDebit(account, debit)).status).toBe("received");
     });
 });
+
+describe("orders in an authenticated dialog", () => {
+    const transfer = { debtorName: "Max", creditor: { name: "ACME", iban: debit.debtor.iban }, amount: 1 };
+    const authenticated = (client: PinTanClient) => {
+        const dialog = client.createDialog();
+        Object.assign(dialog, {
+            painFormats: [
+                "urn:iso:std:iso:20022:tech:xsd:pain.001.001.03",
+                "urn:iso:std:iso:20022:tech:xsd:pain.008.001.02",
+            ],
+            supportsScheduledCreditTransfer: true,
+        });
+        client.createDialog = jest.fn(client.createDialog);
+        return dialog;
+    };
+
+    test.each(["creditTransfer", "scheduledCreditTransfer", "directDebit"] as const)(
+        "%s() neither logs in again nor ends the dialog",
+        async (method) => {
+            const { client, orders } = setup([message(code(3, "0020")), message(code(3, "0020"))]);
+            const dialog = authenticated(client);
+            const request: any =
+                method === "directDebit" ? debit : { ...transfer, executionDate: new Date(2030, 0, 2) };
+            for (let i = 0; i < 2; i++) {
+                expect((await client[method](account, request, dialog)).status).toBe("executed");
+            }
+            const order = { creditTransfer: "HKCCS", scheduledCreditTransfer: "HKCSE", directDebit: "HKDSE" }[method];
+            expect(orders()).toEqual([`${order}+HKTAN`, `${order}+HKTAN`]);
+            expect(dialog.init).not.toHaveBeenCalled();
+            expect(client.createDialog).not.toHaveBeenCalled();
+        },
+    );
+
+    test("a matching payee is confirmed without ending the dialog", async () => {
+        const { client, orders } = setup([
+            message(code(3, "3090"), "HIVPP:5:1:3+@2@ID+++++DE89370400440532013000::::RCVC:'", code(5, "3076")),
+            message(code(4, "0020")),
+        ]);
+        const dialog = authenticated(client);
+        dialog.vopOrders = ["HKCCS"];
+        expect((await client.creditTransfer(account, transfer, dialog)).status).toBe("received");
+        expect(orders()).toEqual(["HKVPP+HKCCS+HKTAN", "HKVPA"]);
+    });
+
+    test("the dialog is ended after the TAN of the order", async () => {
+        const { client, orders } = setup([message(code(4, "0030"), hitan), message(code(3, "0020"))], false);
+        const error = await failure(client.creditTransfer(account, transfer, authenticated(client)), TanRequiredError);
+        const { dialog, transactionReference, creditTransferSubmission } = error;
+        await client.completeCreditTransfer(dialog, transactionReference, "1", creditTransferSubmission);
+        expect(orders()).toEqual(["HKCCS+HKTAN", "HKTAN", "HKEND"]);
+    });
+});
