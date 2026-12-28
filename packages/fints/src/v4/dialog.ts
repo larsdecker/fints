@@ -4,7 +4,10 @@ import { verbose } from "../logger";
 import {
     CODE_ALLOWED_OPTIONS,
     CODE_APPROVAL_REQUIRED,
+    CODE_DIALOG_ABORTED,
     CODE_NO_APPROVAL_REQUIRED,
+    CODE_ONE_STEP_NOT_ALLOWED,
+    CODE_PARTIALLY_FAULTY,
     ONE_STEP_OPTION,
     FINTS_VERSION,
 } from "./constants";
@@ -25,6 +28,7 @@ import {
     FinTS4DialogConfig,
     FinTS4OrderResponse,
     FinTS4Response,
+    FinTS4ReturnValue,
     TanChallenge,
     UserParameterData,
 } from "./types";
@@ -82,7 +86,10 @@ export class FinTS4Dialog {
         this.tanMethodId = ONE_STEP_OPTION;
         const response = await this.send({ init: this.initOptions(), terminate: true });
         const allowed = this.allowedTanMethodIds(response);
-        if (allowed.length === 0) {
+        // Any other error, like a wrong PIN, must not be ignored: the login would send the PIN again and might lock it.
+        const isExpected = ({ code, isError }: FinTS4ReturnValue) =>
+            !isError || [CODE_PARTIALLY_FAULTY, CODE_DIALOG_ABORTED, CODE_ONE_STEP_NOT_ALLOWED].includes(code);
+        if (allowed.length === 0 || !response.returnValues.every(isExpected)) {
             this.ensureSuccess(response);
         }
         return allowed;

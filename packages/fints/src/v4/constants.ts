@@ -49,4 +49,6 @@ export const CODE_MORE_ENTRIES = "3040";
 export const CODE_NO_APPROVAL_REQUIRED = "3076";
 export const CODE_ALLOWED_OPTIONS = "3920";
 export const CODE_STATUS_UNKNOWN = "9000";
+export const CODE_PARTIALLY_FAULTY = "9050";
 export const CODE_DIALOG_ABORTED = "9800";
+export const CODE_ONE_STEP_NOT_ALLOWED = "9955";

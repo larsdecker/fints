@@ -1,3 +1,4 @@
+import { logger } from "../../logger";
 import { FinTS4HttpConnection } from "../connection";
 
 const originalFetch = globalThis.fetch;
@@ -63,6 +64,30 @@ describe("FinTS4HttpConnection", () => {
 
             const result = await conn.send("<test/>");
             expect(result).toBe("<fintsmsg:ReqMsg/>");
+        });
+
+        it("does not log the PIN or TANs", async () => {
+            const { silent, output } = logger;
+            const lines: string[] = [];
+            Object.assign(logger, { silent: false, output: (_: string, message: string) => lines.push(message) });
+            const text = async () => "<PIN >geheim</PIN>";
+            globalThis.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, text });
+            const connection = new FinTS4HttpConnection({ url: "https://example.com/fints", debug: true });
+            const repeated = "<pin ".repeat(50000);
+            const start = Date.now();
+            try {
+                await connection.send(
+                    `<m:PIN>geheim</m:PIN><m:TAN a="b">geheim</m:TAN><m:UserID>max</m:UserID>${repeated}`,
+                );
+            } finally {
+                Object.assign(logger, { silent, output });
+            }
+            const log = lines.join();
+            expect(log).toContain('<m:PIN>***</m:PIN><m:TAN a="b">***</m:TAN><m:UserID>max</m:UserID>');
+            expect(log).toContain("<PIN >***</PIN>");
+            expect(log).not.toContain("geheim");
+            // Took several seconds with a quadratic runtime.
+            expect(Date.now() - start).toBeLessThan(1000);
         });
 
         it("throws on non-OK HTTP response after retries", async () => {

@@ -70,7 +70,7 @@ export function createTlsAgent(options: FinTS4TlsOptions): unknown {
  * Redact the PIN and TANs in an XML string before writing it to a debug log.
  */
 function redactXmlCredentials(xml: string): string {
-    return xml.replace(/(<(?:[\w.-]+:)?(?:PIN|TAN)(?:\s[^>]*)?>)[^<]*/gi, "$1***");
+    return xml.replace(/(<(?:[\w.-]+:)?(?:PIN|TAN)(?:\s[^<>]*)?>)[^<]*/gi, "$1***");
 }
 
 /**

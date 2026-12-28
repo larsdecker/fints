@@ -132,6 +132,25 @@ describe("login", () => {
         expect(bank.steps).toEqual(["anonymous+init+end", "init"]);
     });
 
+    test.each(["9942", "9930"])("does not send the PIN again if the TAN methods come with error %s", async (code) => {
+        const error = `<m:MsgRespState><m:RespCode>${code}</m:RespCode><m:RespText>Fehler</m:RespText></m:MsgRespState>`;
+        const transform = (xml: string) => xml.replace("<m:MsgRespState><m:RespCode>3920", `${error}$&`);
+        const rejection = await failure(setup({ transform }).accounts(), FinTS4ResponseError);
+        expect(rejection.hasCode(code)).toBe(true);
+        expect(bank.steps).toEqual(LOGIN.slice(0, 2));
+    });
+
+    test("uses the TAN methods if only the one-step procedure is rejected", async () => {
+        const errors = ["9050", "9800", "9955"]
+            .map(
+                (code) => `<m:MsgRespState><m:RespCode>${code}</m:RespCode><m:RespText>x</m:RespText></m:MsgRespState>`,
+            )
+            .join("");
+        const transform = (xml: string, request: string) =>
+            request.includes("Option>999<") ? xml.replace("<m:MsgRespState>", `${errors}$&`) : xml;
+        expect(await setup({ transform }).accounts()).toHaveLength(3);
+    });
+
     test("reports a wrong TAN", async () => {
         const client = setup({}, { tanCallback: async () => "000000" });
         const error = await failure(client.accounts(), FinTS4ResponseError);
