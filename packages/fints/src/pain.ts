@@ -1,4 +1,4 @@
-import { format } from "date-fns";
+import { toLocalIsoString } from "./dates";
 import {
     DirectDebitRequest,
     DirectDebitSubmission,
@@ -41,11 +41,11 @@ function escapeXml(value: string): string {
 }
 
 function formatDate(date: Date): string {
-    return format(date, "yyyy-MM-dd");
+    return toLocalIsoString(date).slice(0, 10);
 }
 
 function formatDateTime(date: Date): string {
-    return format(date, "yyyy-MM-dd'T'HH:mm:ss");
+    return toLocalIsoString(date).slice(0, 19);
 }
 
 function formatAmount(amount: number): string {
@@ -195,7 +195,7 @@ export function buildPain008(request: DirectDebitRequest, account: SEPAAccount, 
     validateDirectDebit(request, account);
 
     const createdAt = request.creationDateTime ? new Date(request.creationDateTime) : new Date();
-    const messageId = request.messageId || `DD-${format(createdAt, "yyyyMMddHHmmssSSS")}`;
+    const messageId = request.messageId || `DD-${toLocalIsoString(createdAt).replace(/\D/g, "")}`;
     const paymentInformationId = request.paymentInformationId || messageId;
     const endToEndId = request.endToEndId || "NOTPROVIDED";
     const currency = request.currency || DEFAULT_CURRENCY;
@@ -351,7 +351,7 @@ export function buildPain001(request: CreditTransferRequest, account: SEPAAccoun
     const executionDate = request.executionDate ? new Date(request.executionDate) : new Date();
     ensureDate(executionDate, "Requested execution date");
 
-    const messageId = request.messageId || `CT-${format(createdAt, "yyyyMMddHHmmssSSS")}`;
+    const messageId = request.messageId || `CT-${toLocalIsoString(createdAt).replace(/\D/g, "")}`;
     const paymentInformationId = request.paymentInformationId || messageId;
     const endToEndId = request.endToEndId || "NOTPROVIDED";
     const currency = request.currency || DEFAULT_CURRENCY;
