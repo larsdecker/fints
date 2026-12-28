@@ -1,5 +1,4 @@
 import { VopResult } from "./vop";
-import { Statement as MT940Statement, Transaction as MT940Transaction } from "mt940-js";
 import { Request } from "./request";
 import { Response } from "./response";
 
@@ -347,10 +346,68 @@ export interface PartyIdentification {
 }
 
 /**
- * An augmented version of the `mt940-js` `Transaction` with an added parsed
- * version of structured 86 fields.
+ * The balance of an account at a certain date.
  */
-export interface Transaction extends MT940Transaction {
+export interface BalanceInfo {
+    /**
+     * `false` if the account is overdrawn.
+     */
+    isCredit: boolean;
+    /**
+     * Formatted as YYYY-MM-DD. Empty if there is no earlier statement.
+     */
+    date: string;
+    currency: string;
+    /**
+     * Unsigned amount, see `isCredit`.
+     */
+    value: number;
+}
+
+/**
+ * A transaction of an account statement.
+ */
+export interface Transaction {
+    /**
+     * Derived from the content of the transaction, so equal transactions of the same day have the same id.
+     */
+    id: string;
+    /**
+     * The transaction type, e.g. "NTRF".
+     */
+    code: string;
+    fundsCode: string;
+    /**
+     * Whether the transaction increases the balance. Reversals are taken into account.
+     */
+    isCredit: boolean;
+    /**
+     * The opposite of `isCredit`.
+     */
+    isExpense: boolean;
+    /**
+     * Whether the transaction reverses an earlier one.
+     */
+    isReversal?: boolean;
+    currency: string;
+    /**
+     * The unprocessed description, see `descriptionStructured`.
+     */
+    description: string;
+    /**
+     * Unsigned amount, see `isCredit`.
+     */
+    amount: number;
+    /**
+     * Formatted as YYYY-MM-DD.
+     */
+    valueDate: string;
+    /**
+     * Formatted as YYYY-MM-DD.
+     */
+    entryDate: string;
+    customerReference: string;
+    bankReference: string;
     descriptionStructured?: StructuredDescription;
     /**
      * The single payments of a batch booking (CAMT only). Missing for bookings with only one payment.
@@ -374,11 +431,22 @@ export interface BatchTransaction {
 }
 
 /**
- * An augmented version of the `mt940-js` `Statement` with an added parsed
- * version of structured 86 fields on each transaction.
+ * An account statement.
  */
-export interface Statement extends MT940Statement {
+export interface Statement {
     transactions: Transaction[];
+    referenceNumber?: string;
+    relatedReferenceNumber?: string;
+    accountId?: string;
+    number?: string;
+    openingBalance?: BalanceInfo;
+    closingBalance?: BalanceInfo;
+    closingAvailableBalance?: BalanceInfo;
+    forwardAvailableBalance?: BalanceInfo;
+    /**
+     * Information about the statement as a whole.
+     */
+    additionalInformation?: string;
 }
 
 /**

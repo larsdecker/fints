@@ -71,7 +71,6 @@
         "iconv-lite": "^0.7.2",
         "invariant": "^2.2.4",
         "isomorphic-fetch": "^3.0.0",
-        "mt940-js": "^1.0.0",
         "tslib": "^2.4.0",
         "winston": "^3.19.0"
     }
