@@ -1,6 +1,6 @@
 {
     "name": "fints-lib-cli",
-    "version": "0.11.0",
+    "version": "0.12.0",
     "description": "FinTS command line interface.",
     "keywords": [
         "fints",
@@ -45,7 +45,7 @@
     "dependencies": {
         "clime": "^0.5.16",
         "date-fns": "^4.1.0",
-        "fints-lib": "^0.16.0",
+        "fints-lib": "^0.17.0",
         "winston": "^3.19.0",
         "yaml": "^2.8.3"
     },
