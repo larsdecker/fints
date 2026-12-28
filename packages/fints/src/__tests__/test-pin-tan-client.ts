@@ -1,4 +1,3 @@
-import { format } from "date-fns";
 import { readFileSync } from "fs";
 import { PinTanClient } from "../pin-tan-client";
 import { encodeBase64, decodeBase64 } from "../utils";
@@ -14,9 +13,13 @@ const productId = "fints";
 
 let client: PinTanClient;
 
+// Hours, month and seconds, as contained in the recorded fixtures.
+const mockFormat = (date: Date) =>
+    [date.getHours(), date.getMonth() + 1, date.getSeconds()].map((part) => String(part).padStart(2, "0")).join("");
+
 beforeEach(() => {
-    jest.spyOn(Format, "date").mockImplementation((date) => (date ? format(date, "HHMMss") : "20180101"));
-    jest.spyOn(Format, "time").mockImplementation((time) => (time ? format(time, "HHMMss") : "120000"));
+    jest.spyOn(Format, "date").mockImplementation((date) => (date ? mockFormat(date) : "20180101"));
+    jest.spyOn(Format, "time").mockImplementation((time) => (time ? mockFormat(time) : "120000"));
     jest.spyOn(Math, "random").mockReturnValue(0.5);
     client = new PinTanClient({ blz, name, pin, url, productId });
 });

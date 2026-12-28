@@ -1,4 +1,4 @@
-import { format } from "date-fns";
+import { toLocalIsoString } from "./dates";
 import { escapeFinTS, leftPad } from "./utils";
 
 /**
@@ -14,7 +14,7 @@ export const Format = {
      */
     date(date?: Date) {
         const dateToFormat = date ? date : new Date();
-        return format(dateToFormat, "yyyMMdd");
+        return toLocalIsoString(dateToFormat).slice(0, 10).replace(/-/g, "");
     },
     /**
      * Format a binary string with a length specification.
@@ -86,7 +86,7 @@ export const Format = {
      */
     time(date?: Date) {
         const dateToFormat = date ? date : new Date();
-        return format(dateToFormat, "HHmmss");
+        return toLocalIsoString(dateToFormat).slice(11, 19).replace(/:/g, "");
     },
     /**
      * Return an empty string.

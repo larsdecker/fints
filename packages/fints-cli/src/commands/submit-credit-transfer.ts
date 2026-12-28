@@ -8,9 +8,9 @@ import {
     VopConfirmationRequiredError,
     VopResult,
 } from "fints-lib";
+import { Login, login, logout, prompt } from "../login";
 import { setLevel } from "../logger";
 import { BaseConfig } from "../config";
-import * as readline from "readline";
 
 export class CreditTransferCommandOptions extends BaseConfig {
     @option({ required: true, name: "account-iban", description: "IBAN of the debtor account." })
@@ -59,16 +59,6 @@ export class CreditTransferCommandOptions extends BaseConfig {
     public tan?: string;
 }
 
-function prompt(question: string): Promise<string> {
-    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-    return new Promise((resolve) => {
-        rl.question(question, (answer) => {
-            rl.close();
-            resolve(answer.trim());
-        });
-    });
-}
-
 function htmlToText(html: string): string {
     const [text, ...tags] = html.replace(/<(br|\/p|\/li)\b[^>]*>/gi, "\n").split("<");
     // Keep what follows each tag, or everything if the tag is not closed.
@@ -97,9 +87,12 @@ async function submit(
     client: PinTanClient,
     account: SEPAAccount,
     request: CreditTransferRequest,
+    session: Login,
 ): Promise<CreditTransferSubmission | undefined> {
     try {
-        return await client.creditTransfer(account, request);
+        const submission = await client.creditTransfer(account, request, session.dialog);
+        await logout(session);
+        return submission;
     } catch (error) {
         if (!(error instanceof VopConfirmationRequiredError)) {
             throw error;
@@ -142,7 +135,8 @@ export default class extends Command {
 
         setLevel(verbose);
         const client = new PinTanClient(config);
-        const accounts = await client.accounts();
+        const session = await login(client);
+        const { accounts } = session;
         const account = accounts.find((current: any) => current.iban === accountIban);
         if (!account) {
             console.error("No account with specified IBAN found.");
@@ -193,7 +187,7 @@ export default class extends Command {
         };
 
         try {
-            const submission = await submit(client, account, request);
+            const submission = await submit(client, account, request, session);
             if (!submission) {
                 console.error("The transfer was not executed.");
                 return;
@@ -212,6 +206,7 @@ export default class extends Command {
                 if (challenge.isDecoupledTan()) {
                     console.info("Please approve the transfer in your banking app.");
                     await client.handleDecoupledTanChallenge(challenge);
+                    await logout(session);
                     console.info(serializer(challenge.creditTransferSubmission));
                     return;
                 }

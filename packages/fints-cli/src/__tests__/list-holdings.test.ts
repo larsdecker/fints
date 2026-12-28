@@ -70,7 +70,7 @@ describe("list-holdings command", () => {
         } as unknown as ListHoldingsOptions);
 
         expect(accountsMock).toHaveBeenCalledTimes(1);
-        expect(holdingsMock).toHaveBeenCalledWith(account);
+        expect(holdingsMock).toHaveBeenCalledWith(account, undefined);
         expect(serializer).toHaveBeenCalledWith(holdings);
         expect(infoSpy).toHaveBeenCalledWith(JSON.stringify(holdings));
         expect(errorSpy).not.toHaveBeenCalled();
@@ -107,7 +107,7 @@ describe("list-holdings command", () => {
             serializer,
         } as unknown as ListHoldingsOptions);
 
-        expect(holdingsMock).toHaveBeenCalledWith(account);
+        expect(holdingsMock).toHaveBeenCalledWith(account, undefined);
         expect(serializer).not.toHaveBeenCalled();
         expect(errorSpy).toHaveBeenCalledWith("Holdings are not supported.");
         expect(infoSpy).not.toHaveBeenCalled();
