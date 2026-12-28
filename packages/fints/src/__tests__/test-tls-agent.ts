@@ -1,6 +1,7 @@
 import { RequestListener } from "http";
 import { createServer, Server } from "https";
 import { AddressInfo } from "net";
+import { brotliCompressSync, deflateSync, gzipSync } from "zlib";
 import { FinTS4Client } from "../v4/client";
 import { createTlsAgent, FinTS4HttpConnection } from "../v4/connection";
 import { certificate, privateKey } from "./tls-certificate";
@@ -97,4 +98,22 @@ test("a failed request is repeated", async () => {
     respond = (_, response) => response.writeHead(requests.length === 1 ? 503 : 200).end("<x/>");
     const connection = connect(createTlsAgent({ ca: certificate }), { maxRetries: 1, retryDelay: 1 });
     await expect(connection.send("<Anfrage/>")).resolves.toBe("<x/>");
+});
+
+test.each([
+    ["gzip", gzipSync],
+    ["deflate", deflateSync],
+    ["br", brotliCompressSync],
+    ["identity", (content: Buffer) => content],
+    ["deflate, gzip", (content: Buffer) => gzipSync(deflateSync(content))],
+])("a response compressed by %s is decompressed", async (encoding, compress) => {
+    respond = (_, response) =>
+        response.writeHead(200, { "content-encoding": encoding }).end(compress(Buffer.from("<Antwort>ä</Antwort>")));
+    const connection = connect(createTlsAgent({ ca: certificate }));
+    await expect(connection.send("<Anfrage/>")).resolves.toBe("<Antwort>ä</Antwort>");
+});
+
+test("a damaged compressed response is reported", async () => {
+    respond = (_, response) => response.writeHead(200, { "content-encoding": "gzip" }).end("<x/>");
+    await expect(connect(createTlsAgent({ ca: certificate })).send("<Anfrage/>")).rejects.toThrow("incorrect header");
 });
