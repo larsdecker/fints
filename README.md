@@ -139,9 +139,7 @@ console.log(`Balance: ${balance.value.value} ${balance.value.currency}`);
 ```typescript
 import { PinTanClient } from "fints-lib";
 
-const client = new PinTanClient({
-    /* ... */
-});
+const client = new PinTanClient({/* ... */});
 const accounts = await client.accounts();
 
 const endDate = new Date();
@@ -160,9 +158,7 @@ statements.forEach((statement) => {
 ```typescript
 import { PinTanClient, TanRequiredError } from "fints-lib";
 
-const client = new PinTanClient({
-    /* ... */
-});
+const client = new PinTanClient({/* ... */});
 const accounts = await client.accounts();
 
 try {
