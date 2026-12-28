@@ -1,5 +1,5 @@
-import { subMonths } from "date-fns";
 import { PinTanClient, SEPAAccount, Statement, TanRequiredError } from "fints-lib";
+import { oneMonthBefore } from "../dates";
 import { setLevel } from "../logger";
 import { Command, command, metadata, option } from "clime";
 import { BaseConfig } from "../config";
@@ -49,7 +49,7 @@ export default class extends Command {
             console.error("Invalid start date specified.");
             return;
         }
-        const startDate = start ? new Date(start) : subMonths(endDate, 1);
+        const startDate = start ? new Date(start) : oneMonthBefore(endDate);
         if (isNaN(startDate.getTime())) {
             console.error("Invalid end date specified.");
             return;
