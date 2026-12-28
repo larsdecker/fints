@@ -87,9 +87,7 @@ const statements = await client.camtStatements(accounts[0]);
 ```typescript
 import { PinTanClient } from "fints-lib";
 
-const client = new PinTanClient({
-    /* ... */
-});
+const client = new PinTanClient({/* ... */});
 const accounts = await client.accounts();
 
 const startDate = new Date("2024-01-01");
