@@ -2,6 +2,9 @@
 
 This document summarizes all changes made to prepare the fints project for npm publication.
 
+> The changes, file lists and test results describe the state at that time. The information about publishing is kept up to
+> date, [PUBLISHING.md](PUBLISHING.md) contains the details.
+
 ## Problem Statement (Original Request in German)
 
 The request was to:
@@ -33,13 +36,13 @@ Created two workflows in `.github/workflows/`:
 - Builds both packages
 - Publishes to npm with provenance
 - Supports publishing individual packages or both
-- Uses `NPM_TOKEN` secret for authentication
+- Authenticates by [trusted publishing](https://docs.npmjs.com/trusted-publishers), so no npm token is needed
 
 #### ci.yml
 
 - Runs on push to master and pull requests
-- Tests on Node.js 18 and 20
-- Runs linting, building, and testing
+- Tests on Node.js 20 and 22
+- Runs linting, building, and testing, including the test server
 - Configured with minimal permissions for security
 
 ### 3. README Updates ✅
@@ -86,7 +89,7 @@ Created two workflows in `.github/workflows/`:
 #### Documentation
 
 - Created `PUBLISHING.md` with comprehensive publishing guide:
-    - How to set up NPM_TOKEN
+    - How to set up trusted publishing
     - Publishing via GitHub releases (recommended)
     - Manual publishing via workflow dispatch
     - Version numbering guidelines
@@ -157,8 +160,8 @@ Created two workflows in `.github/workflows/`:
 ### Prerequisites
 
 1. Create an npm account at https://www.npmjs.com/signup
-2. Generate an npm access token (Automation type)
-3. Add the token as `NPM_TOKEN` secret in GitHub repository settings
+2. Add the workflow `publish.yml` as trusted publisher to both packages on npmjs.com, see
+   [PUBLISHING.md](PUBLISHING.md#prerequisites)
 
 ### Publishing Steps
 
@@ -166,7 +169,7 @@ Created two workflows in `.github/workflows/`:
 
 1. Update version numbers in both package.json files
 2. Commit and push the version changes
-3. Create a new GitHub Release with a tag (e.g., v0.5.1)
+3. Create a new GitHub Release with a tag (e.g., `v.0.18.0`)
 4. GitHub Actions will automatically publish both packages
 
 #### Option 2: Manual via Workflow Dispatch
@@ -217,11 +220,9 @@ All requirements from the original German request have been fulfilled:
 
 ## Next Steps
 
-The project is now ready for npm publication. The maintainer should:
+Both packages are published on npm. To publish a new version:
 
-1. Review and merge this PR
-2. Set up the NPM_TOKEN secret in GitHub
-3. Update version numbers when ready to publish
-4. Create a GitHub Release to trigger publication
+1. Update the version numbers in both package.json files
+2. Create a GitHub Release to trigger publication
 
 For detailed instructions, see [PUBLISHING.md](PUBLISHING.md).
