@@ -1,5 +1,13 @@
 import { Command, command, metadata, option } from "clime";
-import { PinTanClient, CreditTransferRequest, CreditTransferSubmission, TanRequiredError } from "fints-lib";
+import {
+    PinTanClient,
+    CreditTransferRequest,
+    CreditTransferSubmission,
+    SEPAAccount,
+    TanRequiredError,
+    VopConfirmationRequiredError,
+    VopResult,
+} from "fints-lib";
 import { setLevel } from "../logger";
 import { BaseConfig } from "../config";
 import * as readline from "readline";
@@ -59,6 +67,51 @@ function prompt(question: string): Promise<string> {
             resolve(answer.trim());
         });
     });
+}
+
+function htmlToText(html: string): string {
+    const [text, ...tags] = html.replace(/<(br|\/p|\/li)\b[^>]*>/gi, "\n").split("<");
+    // Keep what follows each tag, or everything if the tag is not closed.
+    return text + tags.map((part) => part.slice(part.indexOf(">") + 1)).join("");
+}
+
+function printVopResult({ result, suggestedName, reason, notice, isNoticeHtml }: VopResult) {
+    const messages = {
+        match: "The name of the creditor matches the IBAN.",
+        closeMatch: `The name of the creditor differs slightly from the account holder: ${suggestedName || "unknown"}`,
+        noMatch: "The name of the creditor does NOT match the IBAN.",
+        notApplicable: `The name of the creditor could not be checked${reason ? ` (${reason})` : ""}.`,
+    };
+    console.info(messages[result]);
+    if (notice) {
+        console.info(isNoticeHtml ? htmlToText(notice) : notice);
+    }
+}
+
+/**
+ * Submit the transfer. The user has to confirm it if the name of the creditor does not match.
+ *
+ * @return `undefined` if the user discarded the transfer.
+ */
+async function submit(
+    client: PinTanClient,
+    account: SEPAAccount,
+    request: CreditTransferRequest,
+): Promise<CreditTransferSubmission | undefined> {
+    try {
+        return await client.creditTransfer(account, request);
+    } catch (error) {
+        if (!(error instanceof VopConfirmationRequiredError)) {
+            throw error;
+        }
+        printVopResult(error.vopResult);
+        const answer = await prompt("Execute the transfer nevertheless? Type 'yes' to confirm: ");
+        if (answer.toLowerCase() !== "yes") {
+            await error.dialog.end();
+            return undefined;
+        }
+        return client.confirmCreditTransfer(error.dialog, error.creditTransferSubmission);
+    }
 }
 
 @command({ description: "Submit a SEPA credit transfer." })
@@ -140,7 +193,11 @@ export default class extends Command {
         };
 
         try {
-            const submission = await client.creditTransfer(account, request);
+            const submission = await submit(client, account, request);
+            if (!submission) {
+                console.error("The transfer was not executed.");
+                return;
+            }
             console.info(serializer(submission));
         } catch (error) {
             if (error instanceof TanRequiredError) {
@@ -148,6 +205,15 @@ export default class extends Command {
                 console.info(challenge.message);
                 if (challenge.challengeText) {
                     console.info(challenge.challengeText);
+                }
+                if (challenge.vopResult) {
+                    printVopResult(challenge.vopResult);
+                }
+                if (challenge.isDecoupledTan()) {
+                    console.info("Please approve the transfer in your banking app.");
+                    await client.handleDecoupledTanChallenge(challenge);
+                    console.info(serializer(challenge.creditTransferSubmission));
+                    return;
                 }
                 let tanValue = tan;
                 if (!tanValue) {

@@ -43,6 +43,8 @@ type dialog struct {
 	user       *User
 	scenario   *Scenario
 	loggedIn   bool
+	vop        *vopCheck
+	mediaOnly  bool // ohne Freigabe geöffnet, nur HKTAB ist erlaubt
 	login      *Challenge
 	lastMsg    int
 	systemID   string
@@ -80,6 +82,7 @@ type Challenge struct {
 	order    *wire.Segment // nil beim Login
 	lastPoll time.Time
 	failures int
+	vopID    string // muss zusammen mit der Freigabe in HKVPA kommen
 }
 
 // LogEntry ist ein Nachrichtenpaar im Protokoll. PIN und TAN sind geschwärzt.

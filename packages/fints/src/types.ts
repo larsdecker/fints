@@ -1,3 +1,4 @@
+import { VopResult } from "./vop";
 import { Statement as MT940Statement, Transaction as MT940Transaction } from "mt940-js";
 import { Request } from "./request";
 import { Response } from "./response";
@@ -285,6 +286,17 @@ export interface CreditTransferRequest {
 
 export interface CreditTransferSubmission {
     taskId?: string;
+    /**
+     * - `executed`: The bank confirmed the execution.
+     * - `received`: The bank accepted the transfer without confirming the execution yet.
+     *
+     * `undefined` as long as the transfer awaits a confirmation or TAN.
+     */
+    status?: "executed" | "received";
+    /**
+     * The result of the comparison of the payee's name with the IBAN, if the bank performed one.
+     */
+    vopResult?: VopResult;
     messageId: string;
     paymentInformationId: string;
     endToEndId: string;
@@ -332,6 +344,25 @@ export interface PartyIdentification {
  */
 export interface Transaction extends MT940Transaction {
     descriptionStructured?: StructuredDescription;
+    /**
+     * The single payments of a batch booking (CAMT only). Missing for bookings with only one payment.
+     */
+    batch?: BatchTransaction[];
+}
+
+/**
+ * A single payment of a batch booking.
+ */
+export interface BatchTransaction {
+    /**
+     * Unsigned amount, `undefined` if the bank only provides the total.
+     */
+    amount?: number;
+    currency: string;
+    isCredit: boolean;
+    name: string;
+    description: string;
+    descriptionStructured: Partial<StructuredDescription>;
 }
 
 /**
@@ -472,6 +503,30 @@ export interface BankCapabilities {
      * Derived from the `minSignatures` field of the HISALS parameter segment (`minSignatures > 0`).
      */
     requiresTanForBalance: boolean;
+}
+
+/**
+ * A TAN medium registered at the bank, e.g. a mobile phone or a card.
+ */
+export interface TanMedium {
+    /**
+     * The name to pass as `tanMedium` to the client.
+     */
+    name?: string;
+    /**
+     * L: TAN list, G: TAN generator, M: mobile phone, S: secoder, B: bilaterally agreed (e.g. banking app)
+     */
+    mediumClass: string;
+    isActive: boolean;
+    /**
+     * The security function of the TAN method this medium belongs to. Only provided for bilaterally agreed methods.
+     */
+    securityFunction?: string;
+    /**
+     * Usually obfuscated by the bank.
+     */
+    phoneNumber?: string;
+    cardNumber?: string;
 }
 
 /**

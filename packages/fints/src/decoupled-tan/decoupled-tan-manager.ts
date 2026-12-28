@@ -1,7 +1,7 @@
 import { DecoupledTanState, DecoupledTanStatus, DecoupledTanConfig } from "./types";
 import { DecoupledTanError } from "../errors/decoupled-tan-error";
 import { Dialog } from "../dialog";
-import { HKTAN } from "../segments";
+import { HKTAN, HKVPA, Segment } from "../segments";
 import { Response } from "../response";
 import { TanMethod } from "../tan-method";
 import { Request } from "../request";
@@ -267,9 +267,9 @@ export class DecoupledTanManager {
                     continue;
                 }
 
-                // Check for errors
-                if (!response.success) {
-                    const errorMessages = response.errors.join(", ");
+                // Check for errors, 3945 means that the bank refuses the approval
+                if (!response.success || returnValues.has("3945")) {
+                    const errorMessages = response.errors.join(", ") || "3945 Approval refused";
                     this.status.statusRequestCount++;
                     this.updateState(DecoupledTanState.FAILED, errorMessages);
                     throw new DecoupledTanError(`Server error: ${errorMessages}`, this.getStatus());
@@ -305,9 +305,12 @@ export class DecoupledTanManager {
      */
     private async checkStatus(): Promise<Response> {
         const version = this.dialog.hktanVersion >= 7 ? 7 : this.dialog.hktanVersion;
-        const segments = [
+        const { vopIdForTan } = this.dialog;
+        const segments: Segment<any>[] = [
+            // The payee is confirmed together with the first status request.
+            ...(vopIdForTan ? [new HKVPA({ segNo: 3, vopId: vopIdForTan })] : []),
             new HKTAN({
-                segNo: 3, // Standard position for HKTAN in status-only requests
+                segNo: vopIdForTan ? 4 : 3,
                 version,
                 process: HKTAN_PROCESS_DECOUPLED_STATUS,
                 aref: escapeFinTS(this.status.transactionReference),
@@ -334,6 +337,10 @@ export class DecoupledTanManager {
         // Keep dialog state in sync (dialog.send() is not used here to avoid TanRequiredError on 0030)
         this.dialog.dialogId = response.dialogId;
         this.dialog.msgNo++;
+        this.dialog.vopIdForTan = undefined;
+        if (response instanceof Response && response.success) {
+            this.dialog.updateParameters(response);
+        }
 
         return response;
     }

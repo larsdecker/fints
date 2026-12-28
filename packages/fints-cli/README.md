@@ -166,6 +166,10 @@ fints-lib submit-credit-transfer --url https://example.com/fints --name username
   --creditor-iban DE44500105175407324931 --amount 100.00 --remittance "Invoice 0815"
 ```
 
+If the name of the creditor does not match the IBAN, the command shows the bank's notice and only executes the transfer
+after you typed `yes`. If your bank uses an app for approvals, the command waits for the approval instead of asking for a
+TAN.
+
 ### Submit direct debit
 
 ```

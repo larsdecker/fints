@@ -3,11 +3,13 @@ import { Dialog, DialogConfig } from "./dialog";
 import { Request } from "./request";
 import { HttpConnection, ConnectionConfig } from "./http-connection";
 import { Segment } from "./segments";
+import { HITAN } from "./segments/hitan";
 import { Connection } from "./types";
 import { PRODUCT_NAME } from "./constants";
 import { DecoupledTanConfig, DecoupledTanStatusCallback } from "./decoupled-tan";
 import { TanRequiredError } from "./errors/tan-required-error";
 import { Response } from "./response";
+import { BankSession } from "./session";
 
 /**
  * Set of options needed to construct a `PinTanClient`.
@@ -38,6 +40,18 @@ export interface PinTanClientConfig extends Partial<ConnectionConfig> {
      */
     debug?: boolean;
     /**
+     * The security function of the TAN method to use, e.g. "923". Defaults to the first one allowed by the bank.
+     */
+    tanMethodId?: string;
+    /**
+     * The name of the TAN medium to use, e.g. the name of the registered mobile phone.
+     */
+    tanMedium?: string;
+    /**
+     * The session of an earlier client, see `PinTanClient.session`. Saves the synchronisation.
+     */
+    session?: BankSession;
+    /**
      * Configuration for decoupled TAN (asynchronous authentication)
      */
     decoupledTanConfig?: DecoupledTanConfig;
@@ -52,6 +66,11 @@ export class PinTanClient extends Client {
      * Configuration for connecting and authenticating.
      */
     protected config: PinTanClientConfig;
+    /**
+     * The session to start new dialogs with, unless the latest dialog provides a newer one.
+     */
+    private storedSession?: BankSession;
+    private latestDialog?: Dialog;
 
     constructor(config: PinTanClientConfig) {
         super();
@@ -65,16 +84,46 @@ export class PinTanClient extends Client {
             retryDelay: retryDelay ?? 1000,
         };
         this.connection = new HttpConnection(connectionConfig);
+        this.storedSession = config.session;
     }
 
     public createDialog(dialogConfig?: DialogConfig) {
-        const { blz, name, pin, productId = PRODUCT_NAME, decoupledTanConfig } = this.config;
+        const { blz, name, pin, productId = PRODUCT_NAME, tanMethodId, tanMedium, decoupledTanConfig } = this.config;
         const { connection } = this;
-        return new Dialog(
-            dialogConfig ? dialogConfig : { blz, name, pin, systemId: "0", productId },
+        const dialog = new Dialog(
+            dialogConfig ? dialogConfig : { blz, name, pin, systemId: "0", productId, tanMethodId, tanMedium },
             connection,
             decoupledTanConfig,
         );
+        this.storedSession = this.session;
+        // A TAN method unknown to the session may have been activated since, hence synchronize again in this case.
+        const isUsable = !tanMethodId || this.storedSession?.allowedTanMethodIds.includes(String(tanMethodId));
+        if (!dialogConfig && this.storedSession && isUsable) {
+            dialog.restoreSession(this.storedSession);
+        }
+        this.latestDialog = dialog;
+        return dialog;
+    }
+
+    /**
+     * The state to reuse in later clients, so that the bank recognizes them as the same system and no further
+     * synchronisation is necessary. `undefined` as long as the bank was not contacted.
+     *
+     * Can be stored as JSON. The bank may update it with every request, so store it again after using the client.
+     * Contains no PIN, but the user's name and account numbers.
+     */
+    public get session(): BankSession | undefined {
+        return this.latestDialog?.exportSession() ?? this.storedSession;
+    }
+
+    /**
+     * Discard the session and synchronize again. Necessary if the bank does not accept the system id any longer.
+     */
+    public async synchronize(): Promise<BankSession> {
+        this.storedSession = undefined;
+        this.latestDialog = undefined;
+        await this.createDialog().sync();
+        return this.session;
     }
 
     public createRequest(dialog: Dialog, segments: Segment<any>[], tan?: string) {
@@ -144,6 +193,11 @@ export class PinTanClient extends Client {
         );
         if (dialog.pendingPin !== undefined) {
             this.applyNewPin(dialog, dialog.pendingPin);
+        }
+        if (error.creditTransferSubmission) {
+            // HITAN refers to the status request, which may have been sent together with other segments.
+            const segNo = response.findSegment(HITAN)?.reference;
+            this.applyAcknowledgement(error.creditTransferSubmission, response, segNo);
         }
         return response;
     }

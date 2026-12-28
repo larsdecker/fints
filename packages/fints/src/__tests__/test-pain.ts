@@ -137,7 +137,7 @@ describe("pain helpers", () => {
         jest.setSystemTime(new Date("2020-02-02T03:04:05.006Z"));
         try {
             const account: SEPAAccount = {
-                iban: "DE00123456781234567890",
+                iban: "DE87123456781234567890",
                 bic: "BANKDEFFXXX",
                 accountNumber: "9999999",
                 blz: "10000000",
@@ -147,7 +147,7 @@ describe("pain helpers", () => {
                 creditorId: "Creditor & 1",
                 debtor: {
                     name: "  Doe & Partners  ",
-                    iban: "DE10987654321098765432",
+                    iban: "DE53987654321098765432",
                 },
                 amount: 12.34,
                 mandateId: "MAND-001 & MORE",

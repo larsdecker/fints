@@ -164,8 +164,11 @@ const client = new PinTanClient({
     pin: "12345",
     blz: "12345678",
     timeout: 45000, // ms, default 30000
-    maxRetries: 5, // default 3
+    maxRetries: 5, // default 3; transfers, other orders and TANs are never sent twice
     retryDelay: 2000, // ms, default 1000
+    tanMethodId: "923", // security function of the TAN method, default: first one allowed by the bank
+    tanMedium: "My phone", // name of the TAN medium, if the bank asks for one
+    session: storedSession, // see "Reusing a Session"
     debug: true, // logs XML – disable in production
 });
 ```
@@ -196,6 +199,30 @@ const client = new FinTS4Client({
     },
 });
 ```
+
+## Reusing a Session (FinTS 3.0)
+
+A client synchronizes with the bank once and reuses the result for all further calls. Store the session to also reuse it
+in later clients. The bank then recognizes them as the same system, which may save TAN requests as well:
+
+```typescript
+const client = new PinTanClient({ ...config, session: stored ? JSON.parse(stored) : undefined });
+const accounts = await client.accounts();
+stored = JSON.stringify(client.session); // the bank may have updated it
+```
+
+The session contains no PIN, but the username and account numbers, so protect it accordingly. It is only valid for the
+same `blz` and `name`. If the bank rejects it (e.g. after months without use), call `await client.synchronize()` to
+obtain a new one. This is not done automatically, as repeated logins may lock the account.
+
+## Choosing the TAN Method and Medium (FinTS 3.0)
+
+```typescript
+const methods = await client.tanMethods(); // pass `securityFunction` as `tanMethodId`
+const media = await client.tanMedia(); // pass `name` as `tanMedium`, e.g. for the active ones (`isActive`)
+```
+
+`tanMedia()` throws an error if the bank does not support the query (`HKTAB`).
 
 ## Error Handling
 
@@ -276,7 +303,13 @@ const client = new PinTanClient({
 ## Submitting a credit transfer
 
 ```typescript
-import { PinTanClient, TanRequiredError, CreditTransferRequest } from "fints-lib";
+import {
+    PinTanClient,
+    CreditTransferRequest,
+    TanRequiredError,
+    TransferOutcomeUnknownError,
+    VopConfirmationRequiredError,
+} from "fints-lib";
 
 const transfer: CreditTransferRequest = {
     debtorName: "John Doe",
@@ -285,22 +318,62 @@ const transfer: CreditTransferRequest = {
     remittanceInformation: "Invoice 0815",
 };
 
-try {
-    const submission = await client.creditTransfer(account, transfer);
-    console.log(submission.taskId);
-} catch (error) {
-    if (error instanceof TanRequiredError) {
-        const submission = error.creditTransferSubmission!;
-        const completed = await client.completeCreditTransfer(
-            error.dialog,
-            error.transactionReference,
-            "123456",
-            submission,
-        );
-        console.log(completed.taskId);
+async function submit() {
+    try {
+        return await client.creditTransfer(account, transfer);
+    } catch (error) {
+        if (!(error instanceof VopConfirmationRequiredError)) {
+            throw error;
+        }
+        // The name does not match the IBAN. Show the result and the bank's notice before asking the user.
+        const { result, suggestedName, notice } = error.vopResult;
+        if (!(await askUser(result, suggestedName, notice))) {
+            await error.dialog.end();
+            return undefined; // not executed
+        }
+        return client.confirmCreditTransfer(error.dialog, error.creditTransferSubmission);
     }
 }
+
+try {
+    const submission = await submit();
+    console.log(submission?.status, submission?.taskId);
+} catch (error) {
+    if (!(error instanceof TanRequiredError)) {
+        throw error;
+    }
+    const completed = await client.completeCreditTransfer(
+        error.dialog,
+        error.transactionReference,
+        "123456",
+        error.creditTransferSubmission!,
+    );
+    console.log(completed.status, completed.taskId);
+}
 ```
+
+### Verification of Payee
+
+If the bank requires it, the payee's name is compared with the IBAN before the transfer is executed. This applies to
+`creditTransfer()` and `scheduledCreditTransfer()`:
+
+- **Match:** nothing to do. The result is available as `vopResult` of the submission or `TanRequiredError`.
+- **Close match, no match or check not possible:** a `VopConfirmationRequiredError` is thrown. Nothing is executed until
+  you call `confirmCreditTransfer()`. You have to show `notice` to the user before. If `isNoticeHtml` is set, it contains
+  simple HTML tags, so sanitize it before rendering.
+
+Some banks ask for the TAN although the name deviates and need no separate confirmation. The deviation is only reported
+as `vopResult` of the `TanRequiredError` then, so always show it together with the challenge.
+
+### Was the transfer executed?
+
+| Outcome                              | Meaning                                                                        |
+| ------------------------------------ | ------------------------------------------------------------------------------ |
+| Submission with `status: "executed"` | The bank confirmed the execution.                                              |
+| Submission with `status: "received"` | The bank accepted the transfer without confirming the execution yet.           |
+| `ResponseError`                      | The bank rejected the request, the transfer was not executed.                  |
+| `TransferOutcomeUnknownError`        | Unknown, e.g. the connection was interrupted. Check the statements first.      |
+| `DecoupledTanError`                  | The approval was not observed. It may still be given, so check the statements. |
 
 ## Changing the PIN
 

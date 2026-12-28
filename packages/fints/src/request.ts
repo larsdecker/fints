@@ -1,6 +1,24 @@
-import { Segment, HNSHK, HNVSK, HNVSD, HNSHA, HNHBS, HNHBK } from "./segments";
+import { Segment, HKTAN, HNSHK, HNVSK, HNVSD, HNSHA, HNHBS, HNHBK } from "./segments";
 import { TanMethod } from "./tan-method";
 import { HEADER_LENGTH } from "./constants";
+
+/**
+ * Segments which only read data or control the dialog. Everything else is treated as an order.
+ */
+const REPEATABLE_SEGMENTS = [
+    "HKIDN",
+    "HKVVB",
+    "HKSYN",
+    "HKEND",
+    "HKSPA",
+    "HKSAL",
+    "HKKAZ",
+    "HKCAZ",
+    "HKWPD",
+    "HKCDB",
+    "HKTAB",
+    "HKVPP",
+];
 
 /**
  * Properties used to constructe a `Request`.
@@ -137,6 +155,19 @@ export class Request extends RequestConfig {
             dialogId.length +
             String(msgNo).length;
         return [new HNHBK({ segNo: 1, msgLength: length, dialogId, msgNo }), ...segmentsWithoutHeader];
+    }
+
+    /**
+     * Whether this request can be sent again if its outcome is unknown.
+     * Orders which change something and messages carrying a TAN must reach the bank only once.
+     */
+    public get isRepeatable(): boolean {
+        return (
+            !this.tan &&
+            this.segments.every((segment) =>
+                segment instanceof HKTAN ? segment.process !== "2" : REPEATABLE_SEGMENTS.includes(segment.type),
+            )
+        );
     }
 
     /**

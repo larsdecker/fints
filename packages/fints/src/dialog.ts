@@ -1,4 +1,4 @@
-import { Connection, BankCapabilities } from "./types";
+import { Connection, BankCapabilities, SEPAAccount } from "./types";
 import {
     HKIDN,
     HKVVB,
@@ -12,7 +12,11 @@ import {
     HIUPD,
     HITANS,
     HIWPDS,
+    HIBPA,
     HIDSES,
+    HITABS,
+    HIVPPS,
+    HIUPA,
     HICCSS,
     HICSES,
     Segment,
@@ -25,6 +29,7 @@ import { ResponseError } from "./errors/response-error";
 import { TanRequiredError, TanProcessStep } from "./errors/tan-required-error";
 import { HITAN } from "./segments/hitan";
 import { PRODUCT_NAME } from "./constants";
+import { BANK_PARAMETER_NAMES, BankParameters, BankSession } from "./session";
 import {
     DecoupledTanManager,
     DecoupledTanStatusCallback,
@@ -57,6 +62,41 @@ export class DialogConfig {
      * by the server at the first request.
      */
     public systemId: string;
+    /**
+     * The security function of the TAN method to use, e.g. "923". Defaults to the first one allowed by the bank.
+     */
+    public tanMethodId?: string;
+    /**
+     * The name of the TAN medium to use, e.g. the name of the registered mobile phone.
+     */
+    public tanMedium?: string;
+}
+
+/**
+ * A transfer which awaits the confirmation of the payee.
+ */
+export interface PendingTransfer {
+    orderType: "HKCCS" | "HKCSE";
+    account: SEPAAccount;
+    vopId: string;
+    /**
+     * Whether the bank kept the order, so that it only needs to be confirmed but not sent again.
+     */
+    isHeld: boolean;
+}
+
+/**
+ * A query for statements which was interrupted by a TAN challenge.
+ */
+export interface PendingStatements {
+    orderType: "HKKAZ" | "HKCAZ";
+    account: SEPAAccount;
+    startDate?: Date;
+    endDate?: Date;
+    /**
+     * The booked transactions (MT940) or documents (CAMT) received before the bank asked for a TAN.
+     */
+    parts: string[];
 }
 
 /**
@@ -166,9 +206,50 @@ export class Dialog extends DialogConfig {
     public hiupd: HIUPD[];
 
     /**
+     * Highest supported version of HKTAB (TAN media), `0` if the bank does not support it.
+     */
+    public hktabVersion = 0;
+
+    /**
+     * Whether the parameters of the bank are known, either from `sync()` or from a stored session.
+     */
+    public isSynchronized = false;
+    /**
+     * Versions of the parameters known to this dialog, `0` if unknown.
+     */
+    public bpdVersion = 0;
+    public updVersion = 0;
+    /**
+     * All TAN methods of the bank, including those the user is not allowed to use.
+     */
+    private bankTanMethods: TanMethod[] = [];
+
+    /**
      * A new PIN which was submitted to the bank but still awaits authorization by TAN.
      */
     public pendingPin?: string;
+
+    /**
+     * The query for statements which awaits authorization by TAN.
+     */
+    public pendingStatements?: PendingStatements;
+
+    /**
+     * The transfer which awaits the confirmation of the payee.
+     */
+    public pendingTransfer?: PendingTransfer;
+
+    /**
+     * Identifies the check of the payee which needs to be confirmed together with the TAN.
+     */
+    public vopIdForTan?: string;
+
+    /**
+     * Parameters for checking the payee's name (Verification of Payee).
+     */
+    public vopOrders: string[] = [];
+    public vopReportFormats: string[] = [];
+    public vopNoticeStructured = false;
 
     public connection: Connection;
 
@@ -199,15 +280,51 @@ export class Dialog extends DialogConfig {
      * @return The response as received by the server.
      */
     public async sync() {
+        // The bank only assigns a new system id if none is sent.
+        this.systemId = "0";
         const { blz, name, pin, systemId, dialogId, msgNo } = this;
         const segments = [
-            new HKIDN({ segNo: 3, blz, name, systemId: "0" }),
+            new HKIDN({ segNo: 3, blz, name, systemId }),
             new HKVVB({ segNo: 4, productId: this.productId, lang: 0 }),
             new HKSYN({ segNo: 5 }),
         ];
         const response = await this.send(new Request({ blz, name, pin, systemId, dialogId, msgNo, segments }));
         this.systemId = escapeFinTS(response.systemId);
         this.dialogId = response.dialogId;
+        this.applyBankParameters(response);
+        this.applyUserParameters(response);
+        this.isSynchronized = true;
+        await this.end();
+    }
+
+    /**
+     * Use the parameters contained in a response. Banks send them during the initialization of a dialog if the
+     * versions known to the client are outdated, some only after the login was authorized.
+     */
+    public updateParameters(response: Response): void {
+        if (response.findSegment(HIBPA)) {
+            this.applyBankParameters(response);
+        } else {
+            const allowed = response.allowedTanMethodIds ?? [];
+            // Must not fail here, as the response may confirm an order which was already executed.
+            if (!this.tanMethodId || allowed.includes(String(this.tanMethodId))) {
+                this.applyAllowedTanMethods(allowed);
+            }
+        }
+        if (response.findSegment(HIUPA)) {
+            this.applyUserParameters(response);
+        }
+    }
+
+    private applyAllowedTanMethods(allowed: string[]): void {
+        const tanMethods = this.bankTanMethods.filter((method) => allowed.includes(method.securityFunction));
+        if (tanMethods.length > 0) {
+            this.tanMethods = this.preferSelectedTanMethod(tanMethods);
+        }
+    }
+
+    private applyBankParameters(response: Response): void {
+        this.bpdVersion = response.findSegment(HIBPA)?.bpdVersion ?? 0;
         const hisalsVer = response.segmentMaxVersion(HISALS);
         this.supportsBalance = hisalsVer > 0;
         if (hisalsVer > 0) this.hisalsVersion = hisalsVer;
@@ -233,33 +350,142 @@ export class Dialog extends DialogConfig {
         const hkcseVersion = response.segmentMaxVersion(HICSES);
         this.hkcseVersion = hkcseVersion > 0 ? hkcseVersion : 1;
         this.supportsScheduledCreditTransfer = hkcseVersion > 0;
-        this.tanMethods = response.supportedTanMethods;
+        this.hktabVersion = Math.max(
+            0,
+            ...response
+                .findSegments(HITABS)
+                .map((segment) => segment.version)
+                .filter((version) => version === 4 || version === 5),
+        );
+        this.bankTanMethods = response.findSegments(HITANS).flatMap((segment) => segment.tanMethods);
+        // Without 3920 in this response the methods allowed so far remain valid.
+        this.applyAllowedTanMethods(
+            response.allowedTanMethodIds ?? this.tanMethods.map((method) => method.securityFunction),
+        );
         this.painFormats = response.painFormats;
+        const hivpps = response.findSegments(HIVPPS).find((segment) => segment.version === 1);
+        this.vopOrders = hivpps?.orders ?? [];
+        this.vopReportFormats = hivpps?.reportFormats ?? [];
+        this.vopNoticeStructured = hivpps?.noticeStructured ?? false;
         const hikazs = response.findSegment(HIKAZS);
         this.hikazsMinSignatures = hikazs?.minSignatures ?? 0;
         const hisals = response.findSegment(HISALS);
         this.hisalsMinSignatures = hisals?.minSignatures ?? 0;
-        const hiupd = response.findSegments(HIUPD);
-        this.hiupd = hiupd;
-        await this.end();
+    }
+
+    private applyUserParameters(response: Response): void {
+        this.updVersion = response.findSegment(HIUPA)?.updVersion ?? 0;
+        this.hiupd = response.findSegments(HIUPD);
+    }
+
+    /**
+     * The state to reuse in later dialogs, `undefined` if this dialog is not synchronized.
+     */
+    public exportSession(): BankSession | undefined {
+        if (!this.isSynchronized) {
+            return undefined;
+        }
+        const parameters = Object.fromEntries(
+            BANK_PARAMETER_NAMES.map((name) => [name, this[name]]),
+        ) as unknown as BankParameters;
+        // A copy, as the caller must not be able to change this dialog.
+        return JSON.parse(
+            JSON.stringify({
+                formatVersion: 1,
+                blz: this.blz,
+                name: this.name,
+                systemId: this.systemId,
+                bpdVersion: this.bpdVersion,
+                updVersion: this.updVersion,
+                parameters,
+                bankTanMethods: this.bankTanMethods,
+                allowedTanMethodIds: this.tanMethods.map((method) => method.securityFunction),
+                accounts: (this.hiupd ?? []).map((segment) => segment.account),
+            }),
+        );
+    }
+
+    /**
+     * Continue with the state of an earlier dialog instead of calling `sync()`.
+     */
+    public restoreSession(session: BankSession): void {
+        if (session.formatVersion !== 1) {
+            throw new Error(`Unsupported session format ${session.formatVersion}.`);
+        }
+        if (session.blz !== this.blz || session.name !== this.name) {
+            throw new Error("The session belongs to a different bank or user.");
+        }
+        const copy: BankSession = JSON.parse(JSON.stringify(session));
+        Object.assign(this, copy.parameters);
+        this.systemId = copy.systemId;
+        // Sessions stored by an older version lack parameters, let the bank send all of them again.
+        const isComplete = !!copy.parameters.vopOrders;
+        this.bpdVersion = isComplete ? copy.bpdVersion : 0;
+        this.updVersion = copy.updVersion;
+        this.bankTanMethods = copy.bankTanMethods;
+        this.tanMethods = this.preferSelectedTanMethod(
+            copy.bankTanMethods.filter((method) => copy.allowedTanMethodIds.includes(method.securityFunction)),
+        );
+        this.hiupd = copy.accounts.map((account) => ({ account }) as HIUPD);
+        this.isSynchronized = true;
+    }
+
+    /**
+     * All requests use the first TAN method, hence move the selected one to the front.
+     */
+    private preferSelectedTanMethod(tanMethods: TanMethod[]): TanMethod[] {
+        if (!this.tanMethodId) {
+            return tanMethods;
+        }
+        const isSelected = (method: TanMethod) => method.securityFunction === String(this.tanMethodId);
+        if (!tanMethods.some(isSelected)) {
+            const available = tanMethods.map((method) => `${method.securityFunction} (${method.name})`).join(", ");
+            throw new Error(`TAN method ${this.tanMethodId} is not available. Available methods: ${available}`);
+        }
+        return [...tanMethods.filter(isSelected), ...tanMethods.filter((method) => !isSelected(method))];
+    }
+
+    /**
+     * The TAN medium to send in HKTAN, already escaped. `undefined` if none should be sent.
+     */
+    public get hktanMedium(): string | undefined {
+        if (this.tanMedium) {
+            return escapeFinTS(this.tanMedium);
+        }
+        const [tanMethod] = this.tanMethods;
+        // Without a selected medium only a placeholder can be sent if the bank insists on a value.
+        const isRequired = tanMethod?.descriptionRequired === "2" || this.hktanVersion < 6;
+        return isRequired && tanMethod?.name ? escapeFinTS(tanMethod.name) : undefined;
     }
 
     /**
      * Send the initializing request to the server.
      * The dialog is ready for performing custom requests afterwards.
+     *
+     * @param tanReference The order this dialog is opened for. Only needed for orders which are exempt from strong
+     *                     customer authentication, i.e. "HKTAB".
      */
-    public async init(): Promise<Response> {
-        const { blz, name, pin, dialogId, msgNo, tanMethods } = this;
+    public async init(tanReference?: string): Promise<Response> {
+        const { blz, name, pin, systemId, dialogId, msgNo, tanMethods } = this;
         const segments: Segment<any>[] = [
-            new HKIDN({ segNo: 3, blz, name, systemId: "0" }),
-            new HKVVB({ segNo: 4, productId: this.productId, lang: 0 }),
+            new HKIDN({ segNo: 3, blz, name, systemId }),
+            new HKVVB({
+                segNo: 4,
+                productId: this.productId,
+                lang: 0,
+                bpdVersion: this.bpdVersion,
+                updVersion: this.updVersion,
+            }),
         ];
         if (this.hktanVersion >= 6) {
             const version = this.hktanVersion >= 7 ? 7 : 6;
-            segments.push(new HKTAN({ segNo: 5, version, process: "4" }));
+            const medium = this.tanMedium && !tanReference ? this.hktanMedium : undefined;
+            segments.push(
+                new HKTAN({ segNo: 5, version, process: "4", segmentReference: tanReference ?? "HKIDN", medium }),
+            );
         }
         const response: Response = await this.send(
-            new Request({ blz, name, pin, systemId: "0", dialogId, msgNo, segments, tanMethods }),
+            new Request({ blz, name, pin, systemId, dialogId, msgNo, segments, tanMethods }),
         );
         this.dialogId = response.dialogId;
         return response;
@@ -284,6 +510,18 @@ export class Dialog extends DialogConfig {
      * @return The response received from the server.
      */
     public async send(request: Request): Promise<Response> {
+        const response = await this.exchange(request);
+        const challenge = this.getTanChallenge(request, response);
+        if (challenge) {
+            throw challenge;
+        }
+        return response;
+    }
+
+    /**
+     * Send a request like `send()`, but leave it to the caller to evaluate whether the bank requires a TAN.
+     */
+    public async exchange(request: Request): Promise<Response> {
         request.msgNo = this.msgNo;
         request.dialogId = this.dialogId;
         request.tanMethods = this.tanMethods;
@@ -295,6 +533,19 @@ export class Dialog extends DialogConfig {
         if (!response.success) {
             throw new ResponseError(response);
         }
+        // Before a TAN is requested, as the response to a login may contain both.
+        if (response instanceof Response) {
+            this.updateParameters(response);
+        }
+        return response;
+    }
+
+    /**
+     * Evaluate whether the bank requires a TAN.
+     *
+     * @param isExpected Whether to also accept a challenge which is not announced by a return code.
+     */
+    public getTanChallenge(request: Request, response: Response, isExpected = false): TanRequiredError | undefined {
         const returnValues = response.returnValues();
         const hasTanRequiredCode = returnValues.has("0030");
         let hitan: HITAN | undefined;
@@ -304,9 +555,17 @@ export class Dialog extends DialogConfig {
         } else if (returnValues.has("3955")) {
             hitan = response.findSegment(HITAN);
             tanRequiredCode = hitan ? "3955" : undefined;
+        } else if (isExpected && !returnValues.has("3076")) {
+            hitan = response.findSegment(HITAN);
+            const hasReference = !!hitan?.transactionReference && hitan.transactionReference !== "noref";
+            const isDecoupledMethod = this.tanMethods[0]?.decoupledMaxStatusRequests !== undefined;
+            tanRequiredCode = hasReference ? (isDecoupledMethod ? "3955" : "0030") : undefined;
         }
         if (tanRequiredCode) {
             hitan = hitan ?? response.findSegment(HITAN);
+            if (!hitan) {
+                throw new Error("The bank requires a TAN but did not send a challenge.");
+            }
             const returnValue = returnValues.get(tanRequiredCode);
 
             // Determine which segment triggered the TAN requirement
@@ -319,7 +578,11 @@ export class Dialog extends DialogConfig {
             // These codes indicate a decoupled TAN flow where the user must approve the
             // transaction in a separate app or device. "3955" can either accompany "0030"
             // or be the primary TAN-required return code itself when returned with HITAN.
-            const isDecoupled = returnValues.has("3956") || returnValues.has("3076") || returnValues.has("3955");
+            const isDecoupled =
+                tanRequiredCode === "3955" ||
+                returnValues.has("3956") ||
+                returnValues.has("3076") ||
+                returnValues.has("3955");
             const fallbackMessage =
                 tanRequiredCode === "3955"
                     ? "TAN required: Security approval via alternate channel (3955)"
@@ -344,9 +607,9 @@ export class Dialog extends DialogConfig {
                 error.decoupledTanState = DecoupledTanState.INITIATED;
             }
 
-            throw error;
+            return error;
         }
-        return response;
+        return undefined;
     }
 
     /**

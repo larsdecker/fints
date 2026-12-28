@@ -27,6 +27,7 @@ export interface Pain001Message {
 const DEFAULT_DIRECT_DEBIT_SEQUENCE = "OOFF";
 const DEFAULT_LOCAL_INSTRUMENT = "CORE";
 const DEFAULT_CURRENCY = "EUR";
+const MAX_AMOUNT = 999999999.99;
 
 function escapeXml(value: string): string {
     return value
@@ -49,9 +50,42 @@ function formatAmount(amount: number): string {
     return amount.toFixed(2);
 }
 
-function ensurePositiveAmount(amount: number) {
+function ensureAmount(amount: number, description: string) {
     if (!(amount > 0)) {
-        throw new Error("Direct debit amount must be greater than zero.");
+        throw new Error(`${description} must be greater than zero.`);
+    }
+    if (!(amount <= MAX_AMOUNT)) {
+        throw new Error(`${description} must not exceed ${MAX_AMOUNT}.`);
+    }
+    // Tolerates the inaccuracy of floating point numbers (e.g. 0.1 + 0.2), but never rounds a real fraction of a cent.
+    if (Math.abs(amount * 100 - Math.round(amount * 100)) > 1e-4) {
+        throw new Error(`${description} must not have more than two decimal places.`);
+    }
+}
+
+/**
+ * Remove the spaces of the printed representation.
+ */
+function normalizeIban(iban: string): string {
+    return iban.replace(/\s/g, "").toUpperCase();
+}
+
+function ensureIban(value: string, description: string) {
+    ensureText(value, description);
+    const iban = normalizeIban(value);
+    let remainder = NaN;
+    if (/^[A-Z]{2}\d{2}[A-Z\d]{11,30}$/.test(iban) && (!iban.startsWith("DE") || /^DE\d{20}$/.test(iban))) {
+        const digits = (iban.slice(4) + iban.slice(0, 4)).replace(/[A-Z]/g, (letter) => String(parseInt(letter, 36)));
+        remainder = Array.from(digits).reduce((result, digit) => (result * 10 + Number(digit)) % 97, 0);
+    }
+    if (remainder !== 1) {
+        throw new Error(`${description} is not a valid IBAN.`);
+    }
+}
+
+function ensureBic(value: string, description: string) {
+    if (!/^[A-Z\d]{4}[A-Z]{2}[A-Z\d]{2}([A-Z\d]{3})?$/.test(value)) {
+        throw new Error(`${description} is not a valid BIC.`);
     }
 }
 
@@ -115,17 +149,30 @@ export function selectPain008Descriptor(painFormats: string[]): string {
     throw new Error("Bank does not advertise support for pain.008 direct debit messages.");
 }
 
-export function buildPain008(request: DirectDebitRequest, account: SEPAAccount, descriptor: string): Pain008Message {
-    ensureText(account.iban, "Creditor IBAN");
+/**
+ * Check a direct debit before anything is sent to the bank.
+ *
+ * @throws If a value is missing or invalid.
+ */
+export function validateDirectDebit(request: DirectDebitRequest, account: SEPAAccount): void {
+    ensureIban(account.iban, "Creditor IBAN");
     ensureText(account.bic, "Creditor BIC");
+    ensureBic(account.bic, "Creditor BIC");
     ensureText(request.creditorName, "Creditor name");
     ensureText(request.creditorId, "Creditor identifier");
     ensureText(request.debtor?.name, "Debtor name");
-    ensureText(request.debtor?.iban, "Debtor IBAN");
+    ensureIban(request.debtor?.iban, "Debtor IBAN");
     ensureText(request.mandateId, "Mandate identifier");
-    ensurePositiveAmount(request.amount);
+    if (request.debtor.bic) {
+        ensureBic(request.debtor.bic, "Debtor BIC");
+    }
+    ensureAmount(request.amount, "Direct debit amount");
     ensureDate(request.mandateSignatureDate, "Mandate signature date");
     ensureDate(request.requestedCollectionDate, "Requested collection date");
+}
+
+export function buildPain008(request: DirectDebitRequest, account: SEPAAccount, descriptor: string): Pain008Message {
+    validateDirectDebit(request, account);
 
     const createdAt = request.creationDateTime ? new Date(request.creationDateTime) : new Date();
     const messageId = request.messageId || `DD-${format(createdAt, "yyyyMMddHHmmssSSS")}`;
@@ -175,7 +222,7 @@ export function buildPain008(request: DirectDebitRequest, account: SEPAAccount, 
         "      </Cdtr>",
         "      <CdtrAcct>",
         "        <Id>",
-        `          <IBAN>${escapeXml(account.iban)}</IBAN>`,
+        `          <IBAN>${escapeXml(normalizeIban(account.iban))}</IBAN>`,
         "        </Id>",
         "      </CdtrAcct>",
         "      <CdtrAgt>",
@@ -225,7 +272,7 @@ export function buildPain008(request: DirectDebitRequest, account: SEPAAccount, 
         "        </Dbtr>",
         "        <DbtrAcct>",
         "          <Id>",
-        `            <IBAN>${escapeXml(request.debtor.iban)}</IBAN>`,
+        `            <IBAN>${escapeXml(normalizeIban(request.debtor.iban))}</IBAN>`,
         "          </Id>",
         "        </DbtrAcct>",
     );
@@ -255,16 +302,29 @@ export function buildPain008(request: DirectDebitRequest, account: SEPAAccount, 
     };
 }
 
-export function buildPain001(request: CreditTransferRequest, account: SEPAAccount, descriptor: string): Pain001Message {
-    ensureText(account.iban, "Debtor IBAN");
+/**
+ * Check a credit transfer before anything is sent to the bank.
+ *
+ * @throws If a value is missing or invalid.
+ */
+export function validateCreditTransfer(request: CreditTransferRequest, account: SEPAAccount): void {
+    ensureIban(account.iban, "Debtor IBAN");
     ensureText(account.bic, "Debtor BIC");
+    ensureBic(account.bic, "Debtor BIC");
     ensureText(request.debtorName, "Debtor name");
     ensureText(request.creditor?.name, "Creditor name");
-    ensureText(request.creditor?.iban, "Creditor IBAN");
-    ensurePositiveAmount(request.amount);
+    ensureIban(request.creditor?.iban, "Creditor IBAN");
+    if (request.creditor.bic) {
+        ensureBic(request.creditor.bic, "Creditor BIC");
+    }
+    ensureAmount(request.amount, "Credit transfer amount");
     if (request.executionDate) {
         ensureDate(request.executionDate, "Requested execution date");
     }
+}
+
+export function buildPain001(request: CreditTransferRequest, account: SEPAAccount, descriptor: string): Pain001Message {
+    validateCreditTransfer(request, account);
 
     const createdAt = request.creationDateTime ? new Date(request.creationDateTime) : new Date();
     const executionDate = request.executionDate ? new Date(request.executionDate) : new Date();
@@ -311,7 +371,7 @@ export function buildPain001(request: CreditTransferRequest, account: SEPAAccoun
         "      </Dbtr>",
         "      <DbtrAcct>",
         "        <Id>",
-        `          <IBAN>${escapeXml(account.iban)}</IBAN>`,
+        `          <IBAN>${escapeXml(normalizeIban(account.iban))}</IBAN>`,
         "        </Id>",
         "      </DbtrAcct>",
         "      <DbtrAgt>",
@@ -345,7 +405,7 @@ export function buildPain001(request: CreditTransferRequest, account: SEPAAccoun
         "        </Cdtr>",
         "        <CdtrAcct>",
         "          <Id>",
-        `            <IBAN>${escapeXml(request.creditor.iban)}</IBAN>`,
+        `            <IBAN>${escapeXml(normalizeIban(request.creditor.iban))}</IBAN>`,
         "          </Id>",
         "        </CdtrAcct>",
     );

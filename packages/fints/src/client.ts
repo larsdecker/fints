@@ -1,5 +1,5 @@
 import "isomorphic-fetch";
-import { Dialog, DialogConfig } from "./dialog";
+import { Dialog, DialogConfig, PendingStatements, PendingTransfer } from "./dialog";
 import { Parse } from "./parse";
 import {
     Segment,
@@ -23,6 +23,12 @@ import {
     HKPAE,
     HKCSE,
     HICSE,
+    HKTAB,
+    HITAB,
+    HIRMS,
+    HIVPP,
+    HKVPA,
+    HKVPP,
 } from "./segments";
 import { parseCamt052 } from "./camt052-parser";
 import { Request } from "./request";
@@ -40,6 +46,7 @@ import {
     ScheduledCreditTransferRequest,
     ScheduledCreditTransferSubmission,
     BankCapabilities,
+    TanMedium,
 } from "./types";
 import { read } from "mt940-js";
 import { parse86Structured } from "./mt940-86-structured";
@@ -49,9 +56,23 @@ import {
     buildDirectDebitSubmission,
     selectPain001Descriptor,
     buildCreditTransferSubmission,
+    validateCreditTransfer,
+    validateDirectDebit,
 } from "./pain";
+import { ResponseError } from "./errors/response-error";
 import { TanRequiredError } from "./errors/tan-required-error";
+import { TransferOutcomeUnknownError } from "./errors/transfer-outcome-unknown-error";
+import { VopConfirmationRequiredError } from "./errors/vop-confirmation-required-error";
 import { HITAN } from "./segments/hitan";
+import { TanMethod } from "./tan-method";
+import { VopCheck } from "./vop";
+
+/**
+ * How long to wait for the bank to check the name of a payee.
+ */
+const VOP_TIMEOUT = 120000;
+
+type TransferOrder = Pick<PendingTransfer, "orderType" | "account">;
 
 /**
  * An abstract class for communicating with a fints server.
@@ -80,17 +101,63 @@ export abstract class Client {
     }
 
     /**
+     * Make sure the parameters of the bank are known before a dialog is initialized.
+     */
+    private async synchronizeDialog(dialog: Dialog): Promise<void> {
+        if (!dialog.isSynchronized) {
+            await dialog.sync();
+        }
+    }
+
+    /**
+     * Fetch the TAN methods the user can choose from. Pass the `securityFunction` of the desired one as `tanMethodId`.
+     */
+    public async tanMethods(): Promise<TanMethod[]> {
+        const dialog = this.createDialog();
+        await this.synchronizeDialog(dialog);
+        return dialog.tanMethods;
+    }
+
+    /**
+     * Fetch the TAN media (e.g. mobile phones) registered at the bank. Pass the `name` of the desired one as `tanMedium`.
+     *
+     * Banks usually answer without requesting a TAN, as the medium needs to be known before a TAN can be requested.
+     *
+     * @param existingDialog Optionally reuse an already authenticated dialog instance.
+     */
+    public async tanMedia(existingDialog?: Dialog): Promise<TanMedium[]> {
+        const dialog = existingDialog ?? this.createDialog();
+        if (!existingDialog) {
+            await this.synchronizeDialog(dialog);
+        }
+        if (!dialog.hktabVersion) {
+            throw new Error("Querying the TAN media (HKTAB) is not supported by this bank.");
+        }
+        if (!existingDialog) {
+            await dialog.init("HKTAB");
+        }
+        const response = await dialog.send(
+            this.createRequest(dialog, [new HKTAB({ segNo: 3, version: dialog.hktabVersion })]),
+        );
+        if (!existingDialog) {
+            await dialog.end();
+        }
+        return response.findSegments(HITAB).flatMap((segment) => segment.tanMedia);
+    }
+
+    /**
      * Retrieve the capabilities of the bank by performing a synchronisation request.
      *
      * The capabilities are derived from the parameter segments the bank advertises during
      * the initial sync dialog (e.g. HIKAZS, HISALS, HIWPDS, HICCSS, HIDSES, …).
      * No additional authentication beyond the configured credentials is required.
+     * The bank is not contacted if the parameters are already known from an earlier dialog.
      *
      * @return An object describing what operations this bank supports.
      */
     public async capabilities(): Promise<BankCapabilities> {
         const dialog = this.createDialog();
-        await dialog.sync();
+        await this.synchronizeDialog(dialog);
         return dialog.capabilities;
     }
 
@@ -104,7 +171,7 @@ export abstract class Client {
         const dialog = existingDialog ?? this.createDialog();
         const shouldInitializeDialog = !existingDialog;
         if (shouldInitializeDialog) {
-            await dialog.sync();
+            await this.synchronizeDialog(dialog);
             await dialog.init();
         }
         const response = await dialog.send(this.createRequest(dialog, [new HKSPA({ segNo: 3 })]));
@@ -113,21 +180,19 @@ export abstract class Client {
         }
         const hispa = response.findSegment(HISPA);
 
-        hispa.accounts.map((account) => {
-            const hiupdAccount = dialog.hiupd.filter((element) => {
-                return element.account.iban === account.iban;
-            });
-            if (hiupdAccount.length > 0) {
-                return {
-                    ...account,
-                    accountOwnerName: hiupdAccount[0].account.accountOwnerName1,
-                    accountName: hiupdAccount[0].account.accountName,
-                    limitValue: Parse.num(hiupdAccount[0].account.limitValue),
-                };
+        return hispa.accounts.map((account) => {
+            const hiupd = (dialog.hiupd ?? []).find((element) => element.account.iban === account.iban);
+            if (!hiupd) {
+                return account;
             }
+            const { accountOwnerName1, accountName, limitValue } = hiupd.account;
+            return {
+                ...account,
+                accountOwnerName: accountOwnerName1 || undefined,
+                accountName: accountName || undefined,
+                limitValue: limitValue ? Parse.num(limitValue) : undefined,
+            };
         });
-
-        return hispa.accounts;
     }
 
     /**
@@ -142,7 +207,7 @@ export abstract class Client {
         const dialog = existingDialog ?? this.createDialog();
         const shouldInitializeDialog = !existingDialog;
         if (shouldInitializeDialog) {
-            await dialog.sync();
+            await this.synchronizeDialog(dialog);
             await dialog.init();
         }
         let touchdowns: Map<string, string>;
@@ -200,7 +265,7 @@ export abstract class Client {
         const dialog = existingDialog ?? this.createDialog();
         const shouldInitializeDialog = !existingDialog;
         if (shouldInitializeDialog) {
-            await dialog.sync();
+            await this.synchronizeDialog(dialog);
         }
         if (!dialog.hiwpdsVersion) {
             throw new Error("Holdings are not supported by this bank.");
@@ -248,8 +313,8 @@ export abstract class Client {
     /**
      * Fetch a list of bank statements deserialized from the MT940 transmitted by the fints server.
      *
-     * @param startDate The start of the range for which the statements should be fetched.
-     * @param endDate The end of the range for which the statements should be fetched.
+     * @param startDate The start of the range. If omitted, the bank returns everything it has available.
+     * @param endDate The end of the range. If omitted, the range is open-ended.
      * @param existingDialog Optionally reuse an already authenticated dialog instance.
      *
      * @return A list of all statements in the specified range.
@@ -263,68 +328,25 @@ export abstract class Client {
         const dialog = existingDialog ?? this.createDialog();
         const shouldInitializeDialog = !existingDialog;
         if (shouldInitializeDialog) {
-            await dialog.sync();
+            await this.synchronizeDialog(dialog);
             await dialog.init();
         }
         // Prefer HKCAZ (CAMT) when bank doesn't support HKKAZ (MT940)
-        if (!dialog.supportsTransactions && dialog.supportsCamtTransactions) {
-            const camtSegments: Segment<any>[] = [
-                new HKCAZ({
-                    segNo: 3,
-                    version: dialog.hicazsVersion,
-                    account,
-                    startDate,
-                    endDate,
-                    camtFormat: dialog.hicazsCamtFormat,
-                }),
-            ];
-            if (dialog.hktanVersion >= 6 && dialog.tanMethods.length > 0) {
-                const version = dialog.hktanVersion >= 7 ? 7 : 6;
-                camtSegments.push(
-                    new HKTAN({
-                        segNo: 4,
-                        version,
-                        process: "4",
-                        segmentReference: "HKCAZ",
-                        medium: dialog.tanMethods[0].name,
-                    }),
-                );
-            }
-            return await this.sendCamtStatementRequest(dialog, camtSegments, shouldInitializeDialog);
-        }
-        const segments: Segment<any>[] = [];
-        segments.push(
-            new HKKAZ({
-                segNo: 3,
-                version: dialog.hikazsVersion,
-                account,
-                startDate,
-                endDate,
-            }),
-        );
-        // Also required in an existing dialog, otherwise the bank can not ask for a TAN.
-        if (dialog.hktanVersion >= 6) {
-            const version = dialog.hktanVersion >= 7 ? 7 : 6;
-            segments.push(
-                new HKTAN({
-                    segNo: 4,
-                    version,
-                    process: "4",
-                    segmentReference: "HKKAZ",
-                    medium: dialog.tanMethods[0]?.name,
-                }),
-            );
-        }
-        return await this.sendStatementRequest(dialog, segments, undefined, shouldInitializeDialog);
+        const orderType = !dialog.supportsTransactions && dialog.supportsCamtTransactions ? "HKCAZ" : "HKKAZ";
+        const query: PendingStatements = { orderType, account, startDate, endDate, parts: [] };
+        return await this.collectStatements(dialog, query, this.statementSegments(dialog, query), {
+            shouldEndDialog: shouldInitializeDialog,
+        });
     }
 
     /**
-     * Fetch a list of bank statements deserialized from the MT940 transmitted by the fints server.
+     * Complete a query for statements that was interrupted by a TAN challenge.
      *
-     * @param startDate The start of the range for which the statements should be fetched.
-     * @param endDate The end of the range for which the statements should be fetched.
+     * @param savedDialog The dialog returned with the {@link TanRequiredError}.
+     * @param transactionReference The transaction reference from the challenge message.
+     * @param tan The TAN to authorize the query.
      *
-     * @return A list of all statements in the specified range.
+     * @return A list of all statements in the range requested originally.
      */
     public async completeStatements(
         savedDialog: DialogConfig,
@@ -332,6 +354,8 @@ export abstract class Client {
         tan: string,
     ): Promise<Statement[]> {
         const dialog = this.createDialog(savedDialog);
+        const query = dialog.pendingStatements;
+        dialog.pendingStatements = undefined;
         const segments: Segment<any>[] = [];
         const version = dialog.hktanVersion >= 7 ? 7 : 6;
         segments.push(
@@ -339,12 +363,12 @@ export abstract class Client {
                 segNo: 3,
                 version,
                 process: "2",
-                segmentReference: "HKKAZ",
+                segmentReference: query?.orderType ?? "HKKAZ",
                 aref: transactionReference,
-                medium: dialog.tanMethods[0].name,
+                medium: dialog.hktanMedium,
             }),
         );
-        return await this.sendStatementRequest(dialog, segments, tan);
+        return await this.collectStatements(dialog, query, segments, { tan, shouldEndDialog: true });
     }
 
     /**
@@ -368,42 +392,124 @@ export abstract class Client {
                 process: "2",
                 segmentReference: "HKIDN",
                 aref: transactionReference,
-                medium: dialog.tanMethods[0].name,
+                medium: dialog.hktanMedium,
             }),
         ];
         await dialog.send(this.createRequest(dialog, segments, tan));
         return dialog;
     }
 
-    private async sendStatementRequest(
+    /**
+     * Build the segments for one page of statements.
+     */
+    private statementSegments(dialog: Dialog, query: PendingStatements, touchdown?: string): Segment<any>[] {
+        const { orderType, account } = query;
+        // The dates are strings if the dialog was serialized while waiting for the TAN.
+        const startDate = query.startDate && new Date(query.startDate);
+        const endDate = query.endDate && new Date(query.endDate);
+        const isCamt = orderType === "HKCAZ";
+        const segments: Segment<any>[] = [
+            isCamt
+                ? new HKCAZ({
+                      segNo: 3,
+                      version: dialog.hicazsVersion,
+                      account,
+                      startDate,
+                      endDate,
+                      camtFormat: dialog.hicazsCamtFormat,
+                      touchdown,
+                  })
+                : new HKKAZ({ segNo: 3, version: dialog.hikazsVersion, account, startDate, endDate, touchdown }),
+        ];
+        // Also required in an existing dialog, otherwise the bank can not ask for a TAN.
+        if (dialog.hktanVersion >= 6 && (!isCamt || dialog.tanMethods.length > 0)) {
+            segments.push(
+                new HKTAN({
+                    segNo: 4,
+                    version: dialog.hktanVersion >= 7 ? 7 : 6,
+                    process: "4",
+                    segmentReference: orderType,
+                    medium: dialog.hktanMedium,
+                }),
+            );
+        }
+        return segments;
+    }
+
+    /**
+     * Send a query for statements, follow all of its pages and parse the result.
+     *
+     * @param query The original query. Unknown if a TAN is submitted with a dialog which was not created by this version.
+     * @param segments The segments of the first message, either the query itself or the HKTAN submitting the TAN.
+     */
+    private async collectStatements(
         dialog: Dialog,
+        query: PendingStatements | undefined,
         segments: Segment<any>[],
-        tan?: string,
-        shouldEndDialog = true,
+        { tan, shouldEndDialog }: { tan?: string; shouldEndDialog: boolean },
     ): Promise<Statement[]> {
-        let touchdowns: Map<string, string>;
-        let touchdown: string;
-        const responses: Response[] = [];
+        let orderType = query?.orderType;
+        const parts = [...(query?.parts ?? [])];
+        let touchdown: string | undefined;
         do {
-            const [firstSegment] = segments;
-            if (firstSegment instanceof HKKAZ) {
-                firstSegment.touchdown = touchdown;
-            }
             const request = this.createRequest(dialog, segments, tan);
-            const response = await dialog.send(request);
-            touchdowns = response.getTouchdowns(request);
-            touchdown = touchdowns.get("HKKAZ");
-            responses.push(response);
+            let response: Response;
+            try {
+                response = await dialog.send(request);
+            } catch (error) {
+                if (!(error instanceof TanRequiredError)) {
+                    throw error;
+                }
+                if (orderType === "HKCAZ" && error.isDecoupledTan()) {
+                    // 0030: standard decoupled TAN challenge
+                    response = await dialog.handleDecoupledTan(error.transactionReference, error.challengeText || "");
+                } else {
+                    // Needed by `completeStatements` to continue after the TAN was entered.
+                    dialog.pendingStatements = query && { ...query, parts };
+                    throw error;
+                }
+            }
+            if (orderType === "HKCAZ") {
+                // 3955/3956: Sparda-style push notification without 0030 — bank sent push to trusted device
+                const returnValues = response.returnValues();
+                if (returnValues.has("3955") || returnValues.has("3956")) {
+                    const hitan = response.findSegment(HITAN);
+                    if (hitan?.transactionReference) {
+                        response = await dialog.handleDecoupledTan(
+                            hitan.transactionReference,
+                            hitan.challengeText || "",
+                        );
+                    }
+                }
+            }
+            orderType = orderType ?? (response.findSegment(HICAZ) ? "HKCAZ" : "HKKAZ");
+            if (orderType === "HKCAZ") {
+                parts.push(...response.findSegments(HICAZ).flatMap((segment) => segment.bookedDocuments ?? []));
+            } else {
+                parts.push(...response.findSegments(HIKAZ).map((segment) => segment.bookedTransactions || ""));
+            }
+            // After a TAN the bank refers to HKTAN instead of the original order.
+            const touchdowns = response.getTouchdowns(request);
+            touchdown = touchdowns.get(orderType) ?? touchdowns.get("HKTAN");
+            if (touchdown) {
+                if (!query) {
+                    throw new Error(
+                        "The bank has more statements, but the original query is unknown. " +
+                            "Pass the dialog of the TanRequiredError to completeStatements().",
+                    );
+                }
+                segments = this.statementSegments(dialog, query, touchdown);
+                tan = undefined;
+            }
         } while (touchdown);
         if (shouldEndDialog) {
             await dialog.end();
         }
-        const responseSegments: HIKAZ[] = responses.reduce((result, response: Response) => {
-            result.push(...response.findSegments(HIKAZ));
-            return result;
-        }, []);
-        const bookedString = responseSegments.map((segment) => segment.bookedTransactions || "").join("");
-        const unprocessedStatements = await read(Buffer.from(bookedString, "latin1"));
+        if (orderType === "HKCAZ") {
+            // Every part is a complete XML document and needs to be parsed on its own.
+            return parts.flatMap((document) => parseCamt052(document));
+        }
+        const unprocessedStatements = await read(Buffer.from(parts.join(""), "latin1"));
         return unprocessedStatements.map((statement) => {
             const transactions = statement.transactions.map((transaction) => {
                 const descriptionStructured = parse86Structured(transaction.description);
@@ -411,52 +517,6 @@ export abstract class Client {
             });
             return { ...statement, transactions };
         });
-    }
-
-    private async sendCamtStatementRequest(
-        dialog: Dialog,
-        segments: Segment<any>[],
-        shouldEndDialog = true,
-    ): Promise<Statement[]> {
-        let touchdowns: Map<string, string>;
-        let touchdown: string;
-        const responses: Response[] = [];
-        do {
-            (segments[0] as HKCAZ).touchdown = touchdown;
-            const request = this.createRequest(dialog, segments);
-            let response: Response;
-            try {
-                response = await dialog.send(request);
-            } catch (error) {
-                if (error instanceof TanRequiredError && error.isDecoupledTan()) {
-                    // 0030: standard decoupled TAN challenge
-                    response = await dialog.handleDecoupledTan(error.transactionReference, error.challengeText || "");
-                } else {
-                    throw error;
-                }
-            }
-            // 3955/3956: Sparda-style push notification without 0030 — bank sent push to trusted device
-            const returnValues = response.returnValues();
-            if (returnValues.has("3955") || returnValues.has("3956")) {
-                const hitan = response.findSegment(HITAN);
-                if (hitan?.transactionReference) {
-                    response = await dialog.handleDecoupledTan(hitan.transactionReference, hitan.challengeText || "");
-                }
-            }
-            touchdowns = response.getTouchdowns(request);
-            touchdown = touchdowns.get("HKCAZ");
-            responses.push(response);
-        } while (touchdown);
-        if (shouldEndDialog) {
-            await dialog.end();
-        }
-        // Every page is a complete XML document and needs to be parsed on its own.
-        return responses.reduce((result, response: Response) => {
-            response.findSegments(HICAZ).forEach((segment) => {
-                result.push(...parseCamt052(segment.bookedTransactions || ""));
-            });
-            return result;
-        }, [] as Statement[]);
     }
 
     /**
@@ -471,7 +531,7 @@ export abstract class Client {
         const dialog = existingDialog ?? this.createDialog();
         const shouldInitializeDialog = !existingDialog;
         if (shouldInitializeDialog) {
-            await dialog.sync();
+            await this.synchronizeDialog(dialog);
             await dialog.init();
         }
         let touchdowns: Map<string, string>;
@@ -507,52 +567,259 @@ export abstract class Client {
         account: SEPAAccount,
         request: CreditTransferRequest,
     ): Promise<CreditTransferSubmission> {
+        validateCreditTransfer(request, account);
         const dialog = this.createDialog();
-        await dialog.sync();
+        await this.synchronizeDialog(dialog);
         await dialog.init();
         const descriptor = selectPain001Descriptor(dialog.painFormats);
         const submission = buildCreditTransferSubmission(request, account, descriptor);
+        return this.submitTransfer(dialog, { orderType: "HKCCS", account }, submission);
+    }
+
+    /**
+     * Execute a (scheduled) transfer although the name of the payee does not match or could not be checked.
+     *
+     * @param savedDialog The dialog provided by the {@link VopConfirmationRequiredError}.
+     * @param submission The submission provided by the {@link VopConfirmationRequiredError}.
+     */
+    public async confirmCreditTransfer(
+        savedDialog: DialogConfig,
+        submission: CreditTransferSubmission,
+    ): Promise<CreditTransferSubmission> {
+        const dialog = this.createDialog(savedDialog);
+        // Also prevent a second confirmation with the same object, as it would submit the transfer again.
+        (savedDialog as Partial<Dialog>).pendingTransfer = undefined;
+        return this.confirmPayee(dialog, submission);
+    }
+
+    /**
+     * The order itself and the request for a TAN.
+     */
+    private transferSegments(
+        dialog: Dialog,
+        { orderType, account }: TransferOrder,
+        submission: CreditTransferSubmission,
+        segNo: number,
+    ): Segment<any>[] {
+        const props = { segNo, account, painDescriptor: submission.painDescriptor, painMessage: submission.xml };
         const segments: Segment<any>[] = [
-            new HKCCS({
-                segNo: 3,
-                version: dialog.hkccsVersion || 1,
-                account,
-                painDescriptor: descriptor,
-                painMessage: submission.xml,
-            }),
+            orderType === "HKCCS"
+                ? new HKCCS({ ...props, version: dialog.hkccsVersion || 1 })
+                : new HKCSE({ ...props, version: dialog.hkcseVersion || 1 }),
         ];
         if (dialog.hktanVersion >= 6 && dialog.tanMethods.length > 0) {
             const version = dialog.hktanVersion >= 7 ? 7 : dialog.hktanVersion;
             segments.push(
                 new HKTAN({
-                    segNo: 4,
+                    segNo: segNo + 1,
                     version,
                     process: "4",
-                    segmentReference: "HKCCS",
-                    medium: dialog.tanMethods[0].name,
+                    segmentReference: orderType,
+                    medium: dialog.hktanMedium,
                 }),
             );
         }
+        return segments;
+    }
+
+    /**
+     * Send a transfer or a message belonging to it.
+     * Only throws a `ResponseError` if the bank definitely did not execute the transfer.
+     */
+    private async sendTransfer(
+        dialog: Dialog,
+        request: Request,
+        submission: CreditTransferSubmission,
+    ): Promise<Response> {
         try {
-            const requestMessage = this.createRequest(dialog, segments);
-            const response = await dialog.send(requestMessage);
-            const acknowledgement = response.findSegmentForReference(HICCS, segments[0]) || response.findSegment(HICCS);
-            if (acknowledgement) {
-                submission.taskId = acknowledgement.taskId;
-            }
-            await dialog.end();
-            return submission;
+            return await dialog.exchange(request);
         } catch (error) {
-            if (error instanceof TanRequiredError) {
-                error.creditTransferSubmission = submission;
+            if (error instanceof ResponseError) {
+                const hkvpa = request.segments.find((segment) => segment.type === "HKVPA");
+                const isAmbiguous =
+                    // The status of the order is unknown.
+                    error.response.returnValues().has("9000") ||
+                    // The order does not exist or was already executed.
+                    (hkvpa && this.returnCodes(error.response, hkvpa.segNo).includes("9210"));
+                if (!isAmbiguous) {
+                    throw error;
+                }
             }
-            throw error;
+            throw new TransferOutcomeUnknownError(error.message, submission, error);
         }
     }
 
+    /**
+     * The return codes referring to a segment of the request.
+     */
+    private returnCodes(response: Response, segNo: number): string[] {
+        return response
+            .findSegments(HIRMS)
+            .filter((hirms) => hirms.reference === segNo)
+            .flatMap((hirms) => Array.from(hirms.returnValues.keys()));
+    }
+
+    private async submitTransfer(
+        dialog: Dialog,
+        order: TransferOrder,
+        submission: CreditTransferSubmission,
+    ): Promise<CreditTransferSubmission> {
+        if (dialog.vopOrders.includes(order.orderType)) {
+            return this.submitVerifiedTransfer(dialog, order, submission);
+        }
+        const request = this.createRequest(dialog, this.transferSegments(dialog, order, submission, 3));
+        const response = await this.sendTransfer(dialog, request, submission);
+        return this.finishTransfer(dialog, request, response, submission);
+    }
+
+    /**
+     * Submit a transfer together with the request to check the name of the payee.
+     *
+     * The return codes determine how to proceed, not the result (Verification of Payee, section E.8.1):
+     * - 3091: The payee does not need to be confirmed.
+     * - 3076: No TAN is required.
+     * - 3945: The order needs to be sent again together with the confirmation.
+     */
+    private async submitVerifiedTransfer(
+        dialog: Dialog,
+        order: TransferOrder,
+        submission: CreditTransferSubmission,
+    ): Promise<CreditTransferSubmission> {
+        const { vopReportFormats: reportFormats } = dialog;
+        const check = new VopCheck();
+        const deadline = Date.now() + VOP_TIMEOUT;
+        let hasResult = false;
+        let request = this.createRequest(dialog, [
+            new HKVPP({ segNo: 3, reportFormats }),
+            ...this.transferSegments(dialog, order, submission, 4),
+        ]);
+        let response = await this.sendTransfer(dialog, request, submission);
+        while (true) {
+            const hivpp = response.findSegment(HIVPP);
+            if (hivpp) {
+                hasResult = true;
+                check.add(hivpp);
+            }
+            const touchdown = response.getTouchdowns(request).get("HKVPP");
+            if (check.vopId || !touchdown) {
+                break;
+            }
+            if (Date.now() > deadline) {
+                throw new TransferOutcomeUnknownError("The check of the payee was not completed in time.", submission);
+            }
+            const waitSeconds = Math.max(hivpp?.waitSeconds ?? 1, 0.5);
+            await new Promise((resolve) => setTimeout(resolve, waitSeconds * 1000));
+            const { pollingId } = check;
+            request = this.createRequest(dialog, [new HKVPP({ segNo: 3, reportFormats, pollingId, touchdown })]);
+            response = await this.sendTransfer(dialog, request, submission);
+        }
+
+        const returnValues = response.returnValues();
+        const isConfirmationNeeded = !returnValues.has("3091");
+        const isRefused = returnValues.has("3945");
+        const { vopId } = check;
+        if (hasResult) {
+            submission.vopResult = check.getResult(dialog.vopNoticeStructured);
+        }
+        if (!isRefused && (!isConfirmationNeeded || !hasResult)) {
+            return this.finishTransfer(dialog, request, response, submission, true);
+        }
+        if (!vopId) {
+            throw new TransferOutcomeUnknownError("The bank did not complete the check of the payee.", submission);
+        }
+        const isMatch = submission.vopResult.result === "match";
+        if (isMatch && !isRefused && dialog.getTanChallenge(request, response, true)) {
+            dialog.vopIdForTan = vopId;
+            return this.finishTransfer(dialog, request, response, submission, true);
+        }
+        dialog.pendingTransfer = { ...order, vopId, isHeld: isMatch && !isRefused && returnValues.has("3076") };
+        if (isMatch) {
+            return this.confirmPayee(dialog, submission);
+        }
+        throw new VopConfirmationRequiredError(submission.vopResult, dialog, submission);
+    }
+
+    private async confirmPayee(
+        dialog: Dialog,
+        submission: CreditTransferSubmission,
+    ): Promise<CreditTransferSubmission> {
+        const { pendingTransfer } = dialog;
+        if (!pendingTransfer) {
+            throw new Error("There is no transfer awaiting confirmation.");
+        }
+        // Must not be sent twice.
+        dialog.pendingTransfer = undefined;
+        const { vopId, isHeld } = pendingTransfer;
+        const request = this.createRequest(dialog, [
+            new HKVPA({ segNo: 3, vopId }),
+            ...(isHeld ? [] : this.transferSegments(dialog, pendingTransfer, submission, 4)),
+        ]);
+        const response = await this.sendTransfer(dialog, request, submission);
+        return this.finishTransfer(dialog, request, response, submission);
+    }
+
+    /**
+     * Evaluate the response to a transfer: Either a TAN is required or the bank accepted the transfer.
+     *
+     * @param isVerified Whether the response is about the check of the payee, too. Success messages may only refer to
+     *                   the check then, hence the transfer needs to be acknowledged explicitly.
+     */
+    private async finishTransfer(
+        dialog: Dialog,
+        request: Request,
+        response: Response,
+        submission: CreditTransferSubmission,
+        isVerified = false,
+    ): Promise<CreditTransferSubmission> {
+        let challenge: TanRequiredError | undefined;
+        try {
+            challenge = dialog.getTanChallenge(request, response, isVerified);
+        } catch (error) {
+            throw new TransferOutcomeUnknownError(error.message, submission, error);
+        }
+        const order = request.segments.find((segment) => ["HKCCS", "HKCSE"].includes(segment.type));
+        if (challenge) {
+            challenge.triggeringSegment = order?.type ?? challenge.triggeringSegment;
+            challenge.creditTransferSubmission = submission;
+            challenge.vopResult = submission.vopResult;
+            throw challenge;
+        }
+        const returnValues = response.returnValues();
+        if (returnValues.has("3945")) {
+            throw new TransferOutcomeUnknownError("The bank refused the approval (3945).", submission);
+        }
+        const isWaived = returnValues.has("3091") && returnValues.has("3076");
+        const isAcknowledged = order && this.returnCodes(response, order.segNo).some((code) => code.startsWith("0"));
+        if (isVerified && !isWaived && !isAcknowledged) {
+            throw new TransferOutcomeUnknownError("The bank did not acknowledge the transfer.", submission);
+        }
+        const approval = request.segments.find((segment) => segment.type === "HKTAN");
+        this.applyAcknowledgement(submission, response, (order ?? approval)?.segNo);
+        try {
+            await dialog.end();
+        } catch {
+            // The transfer was accepted, this must not look like a failure.
+        }
+        return submission;
+    }
+
+    /**
+     * @param segNo The number of the order or its approval within the request. A success message for the confirmation of
+     *              the payee only means that the confirmation was received, so it does not prove the execution.
+     */
+    protected applyAcknowledgement(submission: CreditTransferSubmission, response: Response, segNo?: number): void {
+        const acknowledgement = response.findSegment(HICCS) ?? response.findSegment(HICSE);
+        if (acknowledgement) {
+            submission.taskId = acknowledgement.taskId;
+        }
+        const codes = segNo === undefined ? [] : this.returnCodes(response, segNo);
+        submission.status = codes.includes("0020") && !codes.includes("0010") ? "executed" : "received";
+    }
+
     public async directDebit(account: SEPAAccount, request: DirectDebitRequest): Promise<DirectDebitSubmission> {
+        validateDirectDebit(request, account);
         const dialog = this.createDialog();
-        await dialog.sync();
+        await this.synchronizeDialog(dialog);
         await dialog.init();
         const descriptor = selectPain008Descriptor(dialog.painFormats);
         const submission = buildDirectDebitSubmission(request, account, descriptor);
@@ -573,7 +840,7 @@ export abstract class Client {
                     version,
                     process: "4",
                     segmentReference: "HKDSE",
-                    medium: dialog.tanMethods[0].name,
+                    medium: dialog.hktanMedium,
                 }),
             );
         }
@@ -600,25 +867,34 @@ export abstract class Client {
         tan: string,
         submission: CreditTransferSubmission,
     ): Promise<CreditTransferSubmission> {
+        return this.completeTransfer(savedDialog, "HKCCS", transactionReference, tan, submission);
+    }
+
+    private async completeTransfer(
+        savedDialog: DialogConfig,
+        orderType: TransferOrder["orderType"],
+        transactionReference: string,
+        tan: string,
+        submission: CreditTransferSubmission,
+    ): Promise<CreditTransferSubmission> {
         const dialog = this.createDialog(savedDialog);
+        const { vopIdForTan } = dialog;
         const version = dialog.hktanVersion >= 7 ? 7 : dialog.hktanVersion;
         const segments: Segment<any>[] = [
+            ...(vopIdForTan ? [new HKVPA({ segNo: 3, vopId: vopIdForTan })] : []),
             new HKTAN({
-                segNo: 3,
+                segNo: vopIdForTan ? 4 : 3,
                 version,
                 process: "2",
-                segmentReference: "HKCCS",
+                segmentReference: orderType,
                 aref: transactionReference,
-                medium: dialog.tanMethods[0]?.name,
+                medium: dialog.hktanMedium,
             }),
         ];
-        const response = await dialog.send(this.createRequest(dialog, segments, tan));
-        const acknowledgement = response.findSegment(HICCS);
-        if (acknowledgement) {
-            submission.taskId = acknowledgement.taskId;
-        }
-        await dialog.end();
-        return submission;
+        const request = this.createRequest(dialog, segments, tan);
+        const response = await this.sendTransfer(dialog, request, submission);
+        dialog.vopIdForTan = undefined;
+        return this.finishTransfer(dialog, request, response, submission);
     }
 
     public async completeDirectDebit(
@@ -636,7 +912,7 @@ export abstract class Client {
                 process: "2",
                 segmentReference: "HKDSE",
                 aref: transactionReference,
-                medium: dialog.tanMethods[0]?.name,
+                medium: dialog.hktanMedium,
             }),
         ];
         const response = await dialog.send(this.createRequest(dialog, segments, tan));
@@ -666,7 +942,7 @@ export abstract class Client {
         const dialog = existingDialog ?? this.createDialog();
         const shouldInitializeDialog = !existingDialog;
         if (shouldInitializeDialog) {
-            await dialog.sync();
+            await this.synchronizeDialog(dialog);
             await dialog.init();
         }
         const segments: Segment<any>[] = [new HKPAE({ segNo: 3, version: 3, newPin })];
@@ -678,7 +954,7 @@ export abstract class Client {
                     version,
                     process: "4",
                     segmentReference: "HKPAE",
-                    medium: dialog.tanMethods[0].name,
+                    medium: dialog.hktanMedium,
                 }),
             );
         }
@@ -720,7 +996,7 @@ export abstract class Client {
                 process: "2",
                 segmentReference: "HKPAE",
                 aref: transactionReference,
-                medium: dialog.tanMethods[0]?.name,
+                medium: dialog.hktanMedium,
             }),
         ];
         await dialog.send(this.createRequest(dialog, segments, tan));
@@ -743,51 +1019,16 @@ export abstract class Client {
         account: SEPAAccount,
         request: ScheduledCreditTransferRequest,
     ): Promise<ScheduledCreditTransferSubmission> {
+        validateCreditTransfer(request, account);
         const dialog = this.createDialog();
-        await dialog.sync();
+        await this.synchronizeDialog(dialog);
         if (!dialog.supportsScheduledCreditTransfer) {
-            await dialog.end();
             throw new Error("Scheduled credit transfers (HKCSE) are not supported by this bank.");
         }
         await dialog.init();
         const descriptor = selectPain001Descriptor(dialog.painFormats);
         const submission = buildCreditTransferSubmission(request, account, descriptor);
-        const segments: Segment<any>[] = [
-            new HKCSE({
-                segNo: 3,
-                version: dialog.hkcseVersion || 1,
-                account,
-                painDescriptor: descriptor,
-                painMessage: submission.xml,
-            }),
-        ];
-        if (dialog.hktanVersion >= 6 && dialog.tanMethods.length > 0) {
-            const version = dialog.hktanVersion >= 7 ? 7 : dialog.hktanVersion;
-            segments.push(
-                new HKTAN({
-                    segNo: 4,
-                    version,
-                    process: "4",
-                    segmentReference: "HKCSE",
-                    medium: dialog.tanMethods[0].name,
-                }),
-            );
-        }
-        try {
-            const requestMessage = this.createRequest(dialog, segments);
-            const response = await dialog.send(requestMessage);
-            const acknowledgement = response.findSegmentForReference(HICSE, segments[0]) || response.findSegment(HICSE);
-            if (acknowledgement) {
-                submission.taskId = acknowledgement.taskId;
-            }
-            await dialog.end();
-            return submission;
-        } catch (error) {
-            if (error instanceof TanRequiredError) {
-                error.creditTransferSubmission = submission;
-            }
-            throw error;
-        }
+        return this.submitTransfer(dialog, { orderType: "HKCSE", account }, submission);
     }
 
     /**
@@ -805,24 +1046,6 @@ export abstract class Client {
         tan: string,
         submission: ScheduledCreditTransferSubmission,
     ): Promise<ScheduledCreditTransferSubmission> {
-        const dialog = this.createDialog(savedDialog);
-        const version = dialog.hktanVersion >= 7 ? 7 : dialog.hktanVersion;
-        const segments: Segment<any>[] = [
-            new HKTAN({
-                segNo: 3,
-                version,
-                process: "2",
-                segmentReference: "HKCSE",
-                aref: transactionReference,
-                medium: dialog.tanMethods[0]?.name,
-            }),
-        ];
-        const response = await dialog.send(this.createRequest(dialog, segments, tan));
-        const acknowledgement = response.findSegment(HICSE);
-        if (acknowledgement) {
-            submission.taskId = acknowledgement.taskId;
-        }
-        await dialog.end();
-        return submission;
+        return this.completeTransfer(savedDialog, "HKCSE", transactionReference, tan, submission);
     }
 }

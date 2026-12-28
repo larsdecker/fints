@@ -42,6 +42,10 @@ func init() {
 		"HKWPD": {title: "Depotaufstellung", versions: []int{6}, supported: []int{5, 6}, params: "N:N:N", depot: true, check: checkDepot, run: runHoldings},
 		"HKCCS": {title: "Überweisung", versions: []int{1}, supported: []int{1}, check: checkTransfer, run: runTransfer},
 		"HKDSE": {title: "Lastschrift", versions: []int{1}, supported: []int{1}, params: "2:30:2:30", check: checkDebit, run: runDebit},
+		"HKTAB": {title: "TAN-Medien", versions: []int{4, 5}, supported: []int{4, 5}, check: checkNothing, run: runTanMedia},
+		// Beide werden in vop.go bearbeitet, nicht als eigenständiger Auftrag.
+		"HKVPP": {title: "Namensabgleich", versions: []int{1}, supported: []int{1}, params: vopParams},
+		"HKVPA": {title: "Ausführung nach Namensabgleich", versions: []int{1}, supported: []int{1}},
 	}
 }
 
@@ -135,6 +139,28 @@ func runAccounts(b *Bank, r *reply, d *dialog, _ *wire.Segment, ref int) {
 	o := wire.Out{Type: "HISPA", Version: 1, Ref: ref}
 	for _, l := range b.accounts[d.user.Login] {
 		o.Groups = append(o.Groups, "J:"+b.kti(l))
+	}
+	r.data = append(r.data, o)
+	done(r, ref)
+}
+
+// runTanMedia meldet das Gerät des Kunden für jedes TAN-Verfahren des Szenarios.
+func runTanMedia(b *Bank, r *reply, d *dialog, seg *wire.Segment, ref int) {
+	o := wire.Out{Type: "HITAB", Version: seg.Version, Ref: ref, Groups: []string{"0"}}
+	for _, id := range d.scenario.TanMethods {
+		m := b.cfg.method(id)
+		class, secFunc, phone := "M", "", "*******89"
+		if m.Kind == KindPush && seg.Version >= 5 {
+			class, secFunc, phone = "B", m.SecurityFunction, ""
+		}
+		elems := []string{class, "1"}
+		if seg.Version >= 5 {
+			elems = append(elems, secFunc)
+		}
+		// Karte (3), Konto (4), gültig ab/bis, Listennummer
+		elems = append(elems, make([]string, 10)...)
+		elems = append(elems, wire.T(d.user.Device), wire.T(phone))
+		o.Groups = append(o.Groups, wire.G(elems...))
 	}
 	r.data = append(r.data, o)
 	done(r, ref)

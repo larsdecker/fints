@@ -86,7 +86,7 @@ export const Format = {
      */
     time(date?: Date) {
         const dateToFormat = date ? date : new Date();
-        return format(dateToFormat, "HHMMss");
+        return format(dateToFormat, "HHmmss");
     },
     /**
      * Return an empty string.

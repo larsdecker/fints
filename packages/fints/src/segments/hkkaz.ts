@@ -7,8 +7,8 @@ export class HKKAZProps {
     public segNo: number;
     public version: number;
     public account: SEPAAccount;
-    public startDate: Date;
-    public endDate: Date;
+    public startDate?: Date;
+    public endDate?: Date;
     public touchdown: string;
 }
 
@@ -32,8 +32,8 @@ export class HKKAZ extends SegmentClass(HKKAZProps) {
         return [
             serializedAccount,
             Format.jn(false),
-            Format.date(startDate),
-            Format.date(endDate),
+            startDate ? Format.date(startDate) : Format.empty(),
+            endDate ? Format.date(endDate) : Format.empty(),
             Format.empty(),
             Format.stringEscaped(touchdown),
         ];

@@ -44,7 +44,7 @@ describe("Client.statements with an existing dialog", () => {
         expect(sent).toHaveLength(1);
         expect(sent[0]).toHaveLength(2);
         expect(sent[0][0]).toMatch(/^HKKAZ:3:/);
-        expect(sent[0][1]).toBe(`HKTAN:4:${version}+4+HKKAZ+++++++++pushTAN'`);
+        expect(sent[0][1]).toBe(`HKTAN:4:${version}+4+HKKAZ'`);
     });
 
     test("references HKKAZ if no TAN method is known", async () => {
