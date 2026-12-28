@@ -69,6 +69,12 @@ function prompt(question: string): Promise<string> {
     });
 }
 
+function htmlToText(html: string): string {
+    const [text, ...tags] = html.replace(/<(br|\/p|\/li)\b[^>]*>/gi, "\n").split("<");
+    // Keep what follows each tag, or everything if the tag is not closed.
+    return text + tags.map((part) => part.slice(part.indexOf(">") + 1)).join("");
+}
+
 function printVopResult({ result, suggestedName, reason, notice, isNoticeHtml }: VopResult) {
     const messages = {
         match: "The name of the creditor matches the IBAN.",
@@ -78,7 +84,7 @@ function printVopResult({ result, suggestedName, reason, notice, isNoticeHtml }:
     };
     console.info(messages[result]);
     if (notice) {
-        console.info(isNoticeHtml ? notice.replace(/<(br|\/p|\/li)\b[^>]*>/gi, "\n").replace(/<[^>]*>/g, "") : notice);
+        console.info(isNoticeHtml ? htmlToText(notice) : notice);
     }
 }
 

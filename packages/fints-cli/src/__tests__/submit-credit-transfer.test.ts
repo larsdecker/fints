@@ -38,7 +38,7 @@ const deviation = Object.assign(Object.create(VopConfirmationRequiredError.proto
     vopResult: {
         result: "closeMatch",
         suggestedName: "Erika Musterfrau",
-        notice: "Achtung<br>Haftung",
+        notice: "<p>Achtung<br><b>Haftung</b> bei Betrag < 5</p>",
         isNoticeHtml: true,
     },
 });
@@ -85,7 +85,7 @@ describe("submit-credit-transfer command", () => {
         expect(mockClient.confirmCreditTransfer).not.toHaveBeenCalled();
         expect(dialog.end).toHaveBeenCalled();
         expect(output()).toContain("Erika Musterfrau");
-        expect(output()).toContain("Achtung\nHaftung");
+        expect(output()).toContain("Achtung\nHaftung bei Betrag  5");
         expect(error).toHaveBeenCalledWith("The transfer was not executed.");
     });
 

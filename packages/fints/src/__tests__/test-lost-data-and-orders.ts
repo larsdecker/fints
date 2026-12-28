@@ -187,7 +187,7 @@ describe("TAN method and medium", () => {
         const { client, dialog, sent } = setup([message()], options);
         Object.assign(dialog, dialogOptions);
         await client.statements(account, undefined, undefined, dialog);
-        return sent[0].match(/HKTAN:(?:\?.|[^'])*'/)[0];
+        return sent[0].match(/HKTAN:(?:\?.|[^'?])*'/)[0];
     };
 
     test("does not send the name of the TAN method as medium", async () => {
