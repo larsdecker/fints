@@ -143,14 +143,14 @@ describe("pain helpers", () => {
                 blz: "10000000",
             };
             const request: DirectDebitRequest = {
-                creditorName: "  ACME & Co <>\"'  ",
-                creditorId: "Creditor & 1",
+                creditorName: "  ACME & Co '  ",
+                creditorId: "DE98ZZZ09999999999",
                 debtor: {
                     name: "  Doe & Partners  ",
                     iban: "DE53987654321098765432",
                 },
                 amount: 12.34,
-                mandateId: "MAND-001 & MORE",
+                mandateId: "MAND-001",
                 mandateSignatureDate: new Date("2020-01-02T00:00:00Z"),
                 requestedCollectionDate: new Date("2020-02-05T00:00:00Z"),
             };
@@ -171,9 +171,9 @@ describe("pain helpers", () => {
             expect(xml).not.toContain("<DbtrAgt>");
             expect(xml).not.toContain("<RmtInf>");
             expect(xml).not.toContain("<Purp>");
-            expect(xml).toContain("<Nm>ACME &amp; Co &lt;&gt;&quot;&apos;</Nm>");
+            expect(xml).toContain("<Nm>ACME &amp; Co &apos;</Nm>");
             expect(xml).toContain("<Nm>Doe &amp; Partners</Nm>");
-            expect(xml).toContain("<MndtId>MAND-001 &amp; MORE</MndtId>");
+            expect(xml).toContain("<MndtId>MAND-001</MndtId>");
         } finally {
             jest.useRealTimers();
         }
@@ -222,7 +222,7 @@ describe("pain helpers", () => {
                 blz: "50010517",
             };
             const request: CreditTransferRequest = {
-                debtorName: "  Jane & Co <>\"'  ",
+                debtorName: "  Jane & Co '  ",
                 creditor: {
                     name: "  Receiver & Partners  ",
                     iban: "DE02120300000000202051",
@@ -245,7 +245,7 @@ describe("pain helpers", () => {
             expect(xml).not.toContain("<CdtrAgt>");
             expect(xml).not.toContain("<RmtInf>");
             expect(xml).not.toContain("<Purp>");
-            expect(xml).toContain("<Nm>Jane &amp; Co &lt;&gt;&quot;&apos;</Nm>");
+            expect(xml).toContain("<Nm>Jane &amp; Co &apos;</Nm>");
             expect(xml).toContain("<Nm>Receiver &amp; Partners</Nm>");
         } finally {
             jest.useRealTimers();

@@ -179,6 +179,12 @@ export default class extends Command {
                 if (challenge.challengeText) {
                     console.info(challenge.challengeText);
                 }
+                if (challenge.isDecoupledTan()) {
+                    console.info("Please approve the direct debit in your banking app.");
+                    await client.handleDecoupledTanChallenge(challenge);
+                    console.info(serializer(challenge.directDebitSubmission));
+                    return;
+                }
                 let tanValue = tan;
                 if (!tanValue) {
                     tanValue = await prompt("Please enter TAN: ");

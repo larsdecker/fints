@@ -61,6 +61,7 @@ import {
 } from "./pain";
 import { ResponseError } from "./errors/response-error";
 import { TanRequiredError } from "./errors/tan-required-error";
+import { DirectDebitOutcomeUnknownError } from "./errors/direct-debit-outcome-unknown-error";
 import { TransferOutcomeUnknownError } from "./errors/transfer-outcome-unknown-error";
 import { VopConfirmationRequiredError } from "./errors/vop-confirmation-required-error";
 import { HITAN } from "./segments/hitan";
@@ -372,6 +373,27 @@ export abstract class Client {
     }
 
     /**
+     * Fetch the statements after the user approved the query in an app.
+     *
+     * @param waitForApproval Resolves with the response of the bank once the user approved the query.
+     */
+    protected async completeApprovedStatements(
+        dialog: Dialog,
+        waitForApproval: () => Promise<Response>,
+    ): Promise<Statement[]> {
+        const query = dialog.pendingStatements;
+        if (!query) {
+            throw new Error("There is no query for statements awaiting approval.");
+        }
+        const approval = await waitForApproval();
+        dialog.pendingStatements = undefined;
+        // The status request, which only consists of HKTAN.
+        const version = dialog.hktanVersion >= 7 ? 7 : 6;
+        const segments = [new HKTAN({ segNo: 3, version, process: "S" })];
+        return await this.collectStatements(dialog, query, segments, { approval, shouldEndDialog: true });
+    }
+
+    /**
      * Complete a login flow that has been interrupted by a TAN challenge.
      *
      * @param savedDialog The dialog data returned with the {@link TanRequiredError}.
@@ -441,12 +463,13 @@ export abstract class Client {
      *
      * @param query The original query. Unknown if a TAN is submitted with a dialog which was not created by this version.
      * @param segments The segments of the first message, either the query itself or the HKTAN submitting the TAN.
+     * @param options.approval The response to the first message if it was sent already.
      */
     private async collectStatements(
         dialog: Dialog,
         query: PendingStatements | undefined,
         segments: Segment<any>[],
-        { tan, shouldEndDialog }: { tan?: string; shouldEndDialog: boolean },
+        { tan, approval, shouldEndDialog }: { tan?: string; approval?: Response; shouldEndDialog: boolean },
     ): Promise<Statement[]> {
         let orderType = query?.orderType;
         const parts = [...(query?.parts ?? [])];
@@ -455,7 +478,8 @@ export abstract class Client {
             const request = this.createRequest(dialog, segments, tan);
             let response: Response;
             try {
-                response = await dialog.send(request);
+                response = approval ?? (await dialog.send(request));
+                approval = undefined;
             } catch (error) {
                 if (!(error instanceof TanRequiredError)) {
                     throw error;
@@ -623,13 +647,15 @@ export abstract class Client {
     }
 
     /**
-     * Send a transfer or a message belonging to it.
-     * Only throws a `ResponseError` if the bank definitely did not execute the transfer.
+     * Send an order or a message belonging to it.
+     * Only throws a `ResponseError` if the bank definitely did not execute the order.
+     *
+     * @param createUnknownError Creates the error to throw if the outcome is unknown.
      */
-    private async sendTransfer(
+    private async sendOrder(
         dialog: Dialog,
         request: Request,
-        submission: CreditTransferSubmission,
+        createUnknownError: (reason: string, cause: unknown) => Error,
     ): Promise<Response> {
         try {
             return await dialog.exchange(request);
@@ -645,8 +671,20 @@ export abstract class Client {
                     throw error;
                 }
             }
-            throw new TransferOutcomeUnknownError(error.message, submission, error);
+            throw createUnknownError(error.message, error);
         }
+    }
+
+    private async sendTransfer(
+        dialog: Dialog,
+        request: Request,
+        submission: CreditTransferSubmission,
+    ): Promise<Response> {
+        return this.sendOrder(
+            dialog,
+            request,
+            (reason, cause) => new TransferOutcomeUnknownError(reason, submission, cause),
+        );
     }
 
     /**
@@ -807,8 +845,13 @@ export abstract class Client {
      * @param segNo The number of the order or its approval within the request. A success message for the confirmation of
      *              the payee only means that the confirmation was received, so it does not prove the execution.
      */
-    protected applyAcknowledgement(submission: CreditTransferSubmission, response: Response, segNo?: number): void {
-        const acknowledgement = response.findSegment(HICCS) ?? response.findSegment(HICSE);
+    protected applyAcknowledgement(
+        submission: CreditTransferSubmission | DirectDebitSubmission,
+        response: Response,
+        segNo?: number,
+    ): void {
+        const acknowledgement =
+            response.findSegment(HICCS) ?? response.findSegment(HICSE) ?? response.findSegment(HIDSE);
         if (acknowledgement) {
             submission.taskId = acknowledgement.taskId;
         }
@@ -844,21 +887,38 @@ export abstract class Client {
                 }),
             );
         }
+        return this.sendDirectDebit(dialog, this.createRequest(dialog, segments), submission);
+    }
+
+    private async sendDirectDebit(
+        dialog: Dialog,
+        request: Request,
+        submission: DirectDebitSubmission,
+    ): Promise<DirectDebitSubmission> {
+        const createUnknownError = (reason: string, cause?: unknown) =>
+            new DirectDebitOutcomeUnknownError(reason, submission, cause);
+        const response = await this.sendOrder(dialog, request, createUnknownError);
+        let challenge: TanRequiredError | undefined;
         try {
-            const requestMessage = this.createRequest(dialog, segments);
-            const response = await dialog.send(requestMessage);
-            const acknowledgement = response.findSegmentForReference(HIDSE, segments[0]) || response.findSegment(HIDSE);
-            if (acknowledgement) {
-                submission.taskId = acknowledgement.taskId;
-            }
-            await dialog.end();
-            return submission;
+            challenge = dialog.getTanChallenge(request, response);
         } catch (error) {
-            if (error instanceof TanRequiredError) {
-                error.directDebitSubmission = submission;
-            }
-            throw error;
+            throw createUnknownError(error.message, error);
         }
+        if (challenge) {
+            challenge.directDebitSubmission = submission;
+            throw challenge;
+        }
+        if (response.returnValues().has("3945")) {
+            throw createUnknownError("The bank refused the approval (3945).");
+        }
+        // Either the order itself or the HKTAN submitting the TAN.
+        this.applyAcknowledgement(submission, response, request.segments[0].segNo);
+        try {
+            await dialog.end();
+        } catch {
+            // The direct debit was accepted, this must not look like a failure.
+        }
+        return submission;
     }
 
     public async completeCreditTransfer(
@@ -915,13 +975,7 @@ export abstract class Client {
                 medium: dialog.hktanMedium,
             }),
         ];
-        const response = await dialog.send(this.createRequest(dialog, segments, tan));
-        const acknowledgement = response.findSegment(HIDSE);
-        if (acknowledgement) {
-            submission.taskId = acknowledgement.taskId;
-        }
-        await dialog.end();
-        return submission;
+        return this.sendDirectDebit(dialog, this.createRequest(dialog, segments, tan), submission);
     }
 
     /**

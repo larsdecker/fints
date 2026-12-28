@@ -89,6 +89,30 @@ statements.forEach((statement) => {
 });
 ```
 
+If the bank asks for an approval in an app, use `completeDecoupledStatements()`. It waits for the approval and fetches all
+pages. The bank may ask for another approval in between:
+
+```typescript
+import { Statement, TanRequiredError } from "fints-lib";
+
+async function fetchStatements(query: () => Promise<Statement[]>): Promise<Statement[]> {
+    try {
+        return await query();
+    } catch (error) {
+        if (!(error instanceof TanRequiredError) || !error.isDecoupledTan()) {
+            throw error;
+        }
+        console.log("Please approve the request in your banking app.");
+        return fetchStatements(() => client.completeDecoupledStatements(error));
+    }
+}
+
+const statements = await fetchStatements(() => client.statements(accounts[0], startDate, endDate));
+```
+
+For a TAN which the user has to enter, use `completeStatements()` instead. `handleDecoupledTanChallenge()` only returns the
+raw response, which contains the first page at most.
+
 ### Handling login TAN challenges (FinTS 3.0)
 
 Some banks require a TAN as part of the login dialog. When that happens the library raises a `TanRequiredError`:
@@ -261,6 +285,11 @@ try {
 }
 ```
 
+### Redirects
+
+Redirects are not followed, as every request contains the PIN. A `RedirectError` names the new address, so that you can check
+it and update the configured `url`.
+
 ## Common Use Cases
 
 ### Check Account Balance
@@ -411,7 +440,7 @@ const debit: DirectDebitRequest = {
 
 try {
     const submission = await client.directDebit(account, debit);
-    console.log(submission.taskId);
+    console.log(submission.status, submission.taskId);
 } catch (error) {
     if (error instanceof TanRequiredError) {
         const submission = error.directDebitSubmission!;
@@ -421,10 +450,30 @@ try {
             "123456",
             submission,
         );
-        console.log(completed.taskId);
+        console.log(completed.status, completed.taskId);
     }
 }
 ```
+
+The `status` is `executed` if the bank confirmed that it processed the order, and `received` if it only accepted the order.
+In both cases the amount is collected on the requested date. A `ResponseError` means that the bank rejected the order. After
+a `DirectDebitOutcomeUnknownError`, e.g. because the connection was interrupted, check with the bank before submitting the
+direct debit again.
+
+## Characters in SEPA orders
+
+Names and the remittance information may only contain `a-z A-Z 0-9 / - ? : ( ) . , ' + Ä Ö Ü ä ö ü ß & * $ %` and spaces.
+Banks may replace other characters or reject the order, so the library throws an error before contacting the bank. Use
+`toSepaText()` to replace them, and show the result to the user before submitting the order:
+
+```typescript
+import { toSepaText } from "fints-lib";
+
+toSepaText("Café – Zoë"); // "Cafe - Zoe"
+```
+
+Identifiers (message, payment information, end-to-end, mandate and creditor) support neither umlauts nor `& * $ %`. They must
+not start or end with a slash or contain `//`.
 
 ## Resources
 

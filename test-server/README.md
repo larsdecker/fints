@@ -62,6 +62,7 @@ try {
 | `tan-login`, `tan-ueberweisung`               | TAN eintippen                                               |
 | `umsaetze-90-tage`                            | nur ältere Umsätze brauchen eine TAN                        |
 | `photo-tan`, `photo-tan-v7`                   | TAN mit Bild, HITAN 6 oder 7                                |
+| `push-umsaetze-seiten`                        | jede Seite der Umsätze einzeln in der App freigeben         |
 | `nur-camt`, `viele-seiten`                    | CAMT statt MT940, Umsätze mit Aufsetzpunkt                  |
 | `namensabgleich`, `namensabgleich-hkvpa`      | Namensabgleich mit TAN, HKVPA nur bei Abweichung oder immer |
 | `namensabgleich-push`                         | Ergebnis erst nach zwei Abfragen, Auftrag erneut, Push      |

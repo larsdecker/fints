@@ -4,7 +4,7 @@ import { Request } from "./request";
 import { HttpConnection, ConnectionConfig } from "./http-connection";
 import { Segment } from "./segments";
 import { HITAN } from "./segments/hitan";
-import { Connection } from "./types";
+import { Connection, Statement } from "./types";
 import { PRODUCT_NAME } from "./constants";
 import { DecoupledTanConfig, DecoupledTanStatusCallback } from "./decoupled-tan";
 import { TanRequiredError } from "./errors/tan-required-error";
@@ -163,6 +163,8 @@ export class PinTanClient extends Client {
      * - Uses HKTAN segment for status checks
      * - Respects server timing from HITANS segment
      *
+     * Use {@link completeDecoupledStatements} for statements instead, as the response only contains the first page.
+     *
      * @param error The TanRequiredError that contains the challenge information
      * @param statusCallback Optional callback for status updates during polling
      * @return The final response after confirmation
@@ -194,11 +196,34 @@ export class PinTanClient extends Client {
         if (dialog.pendingPin !== undefined) {
             this.applyNewPin(dialog, dialog.pendingPin);
         }
-        if (error.creditTransferSubmission) {
+        const submission = error.creditTransferSubmission ?? error.directDebitSubmission;
+        if (submission) {
             // HITAN refers to the status request, which may have been sent together with other segments.
             const segNo = response.findSegment(HITAN)?.reference;
-            this.applyAcknowledgement(error.creditTransferSubmission, response, segNo);
+            this.applyAcknowledgement(submission, response, segNo);
         }
         return response;
+    }
+
+    /**
+     * Wait until the user approved a query for statements in an app and fetch all of its pages.
+     *
+     * The bank may ask for another approval while fetching further pages. In this case a new `TanRequiredError` is
+     * thrown, which can be passed to this method again. Pages received before are kept.
+     *
+     * @param error The TanRequiredError thrown by `statements()`.
+     * @param statusCallback Optional callback for status updates during polling
+     * @return A list of all statements in the range requested originally.
+     *
+     * @throws {Error} If the error is not a decoupled TAN challenge for statements
+     * @throws {DecoupledTanError} If polling fails (timeout, cancellation, etc.)
+     */
+    public async completeDecoupledStatements(
+        error: TanRequiredError,
+        statusCallback?: DecoupledTanStatusCallback,
+    ): Promise<Statement[]> {
+        return this.completeApprovedStatements(error.dialog, () =>
+            this.handleDecoupledTanChallenge(error, statusCallback),
+        );
     }
 }

@@ -66,6 +66,7 @@ export default [
         module: "readonly",
         Response: "readonly",
         fetch: "readonly",
+        URL: "readonly",
         AbortController: "readonly",
         setTimeout: "readonly",
         clearTimeout: "readonly"
