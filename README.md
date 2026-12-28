@@ -321,7 +321,6 @@ const client = new PinTanClient({ timeout: 60000, maxRetries: 5 });
 - [Prior99/fints](https://github.com/Prior99/fints) — Original repository by Frederick Gnodtke 🙏
 - [python-fints](https://github.com/raphaelm/python-fints) — Reference implementation
 - [Open-Fin-TS-JS-Client](https://github.com/jschyma/open_fints_js_client) — Demo server
-- [mt940-js](https://github.com/webschik/mt940-js) — MT940 format parser
 
 ## Resources
 
@@ -761,6 +760,16 @@ You can find your bank's FinTS endpoint URL in this community database:
     });
     ```
 
+    The messages are only printed after enabling the logger. They go to stderr, unless another output is set:
+
+    ```typescript
+    import { logger } from "fints-lib";
+
+    logger.silent = false;
+    // Optional, e.g. to use winston:
+    logger.output = (level, message) => winstonLogger.log(level, message);
+    ```
+
 3. **Handle errors gracefully:**
 
     ```typescript
@@ -796,7 +805,6 @@ FinTS is a complex and old format and this library wouldn't have been possible w
 - [Prior99/fints](https://github.com/Prior99/fints) - The original repository by Frederick Gnodtke that this fork is based on. Thank you for creating such a comprehensive and well-structured FinTS implementation! 🙏
 - [python-fints](https://github.com/raphaelm/python-fints) was used a reference implementation.
 - [Open-Fin-TS-JS-Client](https://github.com/jschyma/open_fints_js_client) provides a demo server used for testing this library.
-- [mt940-js](https://github.com/webschik/mt940-js) is used internally for parsing the [MT940](https://en.wikipedia.org/wiki/MT940) format.
 
 ## Resources
 

@@ -5,7 +5,6 @@
  * Unlike FinTS 3.0 which uses Base64-encoded proprietary format,
  * FinTS 4.1 uses XML over HTTP POST.
  */
-import "isomorphic-fetch";
 import { FinTS4Connection, FinTS4TlsOptions } from "./types";
 import { verbose } from "../logger";
 import { RedirectError, rejectRedirect } from "../http-redirect";
