@@ -8,6 +8,7 @@
 import "isomorphic-fetch";
 import { FinTS4Connection, FinTS4TlsOptions } from "./types";
 import { verbose } from "../logger";
+import { fetchWithAgent } from "./agent-request";
 import { RedirectError, rejectRedirect } from "../http-redirect";
 
 /**
@@ -26,7 +27,8 @@ export interface FinTS4ConnectionConfig {
     retryDelay?: number;
     /**
      * Additional options forwarded to `fetch()` on every request.
-     * In Node.js, use this to pass a custom `https.Agent`:
+     * In Node.js, use this to pass a custom `https.Agent`. As `fetch()` does not support it, the request is then sent by
+     * the https module, which only uses the method, headers, body and signal of these options.
      * ```typescript
      * import https from "https";
      * const agent = new https.Agent({ rejectUnauthorized: false });
@@ -93,6 +95,17 @@ export class FinTS4HttpConnection implements FinTS4Connection {
     }
 
     /**
+     * Send a request by `fetch()`, unless a custom `https.Agent` is used, which is not supported by it.
+     */
+    private request(init: RequestInit): Promise<globalThis.Response> {
+        const { agent, ...options } = init as RequestInit & { agent?: unknown };
+        if (agent && typeof require !== "undefined" && new URL(this.url).protocol === "https:") {
+            return fetchWithAgent(this.url, options, agent);
+        }
+        return fetch(this.url, options);
+    }
+
+    /**
      * Send an XML request string and return the XML response string.
      */
     public async send(xmlRequest: string): Promise<string> {
@@ -110,7 +123,7 @@ export class FinTS4HttpConnection implements FinTS4Connection {
                 const timeoutId = setTimeout(() => controller.abort(), this.timeout);
 
                 try {
-                    const httpResponse = await fetch(this.url, {
+                    const httpResponse = await this.request({
                         method: "POST",
                         headers: {
                             "Content-Type": "application/xml; charset=UTF-8",
