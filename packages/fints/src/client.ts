@@ -537,7 +537,8 @@ export abstract class Client {
         return unprocessedStatements.map((statement) => {
             const transactions = statement.transactions.map((transaction) => {
                 const descriptionStructured = parse86Structured(transaction.description);
-                return { ...transaction, descriptionStructured };
+                // mt940-js only recognizes the transaction codes of a few Dutch banks as income.
+                return { ...transaction, isExpense: !transaction.isCredit, descriptionStructured };
             });
             return { ...statement, transactions };
         });
