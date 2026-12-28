@@ -265,13 +265,13 @@ fints-lib fetch-transactions \
   -s 2024-01-01 -e 2024-12-31 \
   --json > transactions-2024.json
 
-# Or save verbose output to text file
+# Or save the transactions and the log messages to separate files
 fints-lib fetch-transactions \
   --url https://banking.example.com/fints \
   -n username -p 12345 -b 12345678 \
   -i DE89370400440532013000 \
   -s 2024-01-01 -e 2024-12-31 \
-  --verbose > transactions-2024.txt
+  --verbose > transactions-2024.txt 2> messages.txt
 ```
 
 ### Monthly Statement Automation

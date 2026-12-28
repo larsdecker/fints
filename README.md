@@ -760,6 +760,16 @@ You can find your bank's FinTS endpoint URL in this community database:
     });
     ```
 
+    The messages are only printed after enabling the logger. They go to stderr, unless another output is set:
+
+    ```typescript
+    import { logger } from "fints-lib";
+
+    logger.silent = false;
+    // Optional, e.g. to use winston:
+    logger.output = (level, message) => winstonLogger.log(level, message);
+    ```
+
 3. **Handle errors gracefully:**
 
     ```typescript
