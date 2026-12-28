@@ -20,16 +20,17 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write
+      id-token: write # trusted publishing, there is no npm token
     
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
-          node-version: '20'
+          # Trusted publishing requires Node 22.14 and npm 11.5.1 or later.
+          node-version: '24'
           registry-url: 'https://registry.npmjs.org'
 
       - name: Install dependencies
@@ -42,12 +43,8 @@ jobs:
         if: github.event.inputs.package == 'all' || github.event.inputs.package == 'fints-lib' || github.event_name == 'release'
         working-directory: packages/fints
         run: npm publish --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Publish fints-lib-cli
         if: github.event.inputs.package == 'all' || github.event.inputs.package == 'fints-lib-cli' || github.event_name == 'release'
         working-directory: packages/fints-cli
         run: npm publish --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

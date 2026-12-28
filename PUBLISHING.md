@@ -4,27 +4,22 @@ This document describes the process for publishing the `fints-lib` and `fints-li
 
 ## Prerequisites
 
-Before you can publish packages to npm, you need:
+The GitHub Action authenticates with npm by [trusted publishing](https://docs.npmjs.com/trusted-publishers), so there is no
+npm token to store or renew. It has to be set up once for **each** of the two packages:
 
-1. An npm account (create one at https://www.npmjs.com/signup)
-2. An npm access token with publish permissions
-3. The token stored as a GitHub secret named `NPM_TOKEN`
+1. Open the settings of the package on npmjs.com, e.g. https://www.npmjs.com/package/fints-lib/access
+2. Add a trusted publisher for GitHub Actions:
+    - Organization or user: `larsdecker`
+    - Repository: `fints`
+    - Workflow filename: `publish.yml`
+    - Environment name: leave empty
+    - Allowed actions: select `npm publish`
 
-## Setting up NPM_TOKEN Secret
+npm does not check the values when saving them, and a new configuration expires unless a version is published with it within
+two days. Set it up right before a release.
 
-1. Generate an npm access token:
-    - Go to https://www.npmjs.com/settings/YOUR_USERNAME/tokens
-    - Click "Generate New Token"
-    - Select "Automation" type
-    - Copy the generated token
-
-2. Add the token to GitHub secrets:
-    - Go to your repository Settings
-    - Navigate to "Secrets and variables" > "Actions"
-    - Click "New repository secret"
-    - Name: `NPM_TOKEN`
-    - Value: Paste your npm token
-    - Click "Add secret"
+Once a release succeeded, delete the former `NPM_TOKEN` secret and the token on npmjs.com, and select "Require two-factor
+authentication and disallow tokens" in the publishing access of both packages.
 
 ## Publishing Methods
 
@@ -112,17 +107,15 @@ After publishing:
 
 ## Troubleshooting
 
-### Publishing Fails with "402 Payment Required"
+### Publishing Fails with an Authentication Error or "404 Not Found"
 
-This means you need to log in to npm. For GitHub Actions, ensure the `NPM_TOKEN` secret is set correctly.
+npm does not accept the workflow as trusted publisher. Check for the affected package that:
 
-### Publishing Fails with "403 Forbidden"
+- the trusted publisher is configured, not expired, and its values are spelled exactly as above
+- `npm publish` is selected as allowed action
+- `repository.url` in its `package.json` matches the GitHub repository
 
-This can happen if:
-
-- The package name is already taken (but not by you)
-- You don't have permission to publish to the package
-- Your npm token doesn't have publish permissions
+If only one of the packages was published, fix the configuration and run the workflow manually for the other one.
 
 ### Version Already Exists
 
