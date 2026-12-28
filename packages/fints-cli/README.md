@@ -24,6 +24,9 @@ yarn global add fints-lib-cli
 - Submit SEPA credit transfers.
 - Submit SEPA direct debits.
 
+If the bank requires a TAN or an approval in an app for the login, all commands ask for it or wait for it. These messages are
+written to stderr.
+
 ### List accounts
 
 ```

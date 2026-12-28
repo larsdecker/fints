@@ -67,7 +67,7 @@ describe("get-balance command", () => {
         } as unknown as GetBalanceOptions);
 
         expect(accountsMock).toHaveBeenCalledTimes(1);
-        expect(balanceMock).toHaveBeenCalledWith(account);
+        expect(balanceMock).toHaveBeenCalledWith(account, undefined);
         expect(serializer).toHaveBeenCalledWith(balance);
         expect(infoSpy).toHaveBeenCalledWith(JSON.stringify(balance));
         expect(errorSpy).not.toHaveBeenCalled();

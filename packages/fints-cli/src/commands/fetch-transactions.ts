@@ -1,5 +1,6 @@
 import { subMonths } from "date-fns";
-import { PinTanClient, SEPAAccount, Statement, TanRequiredError } from "fints-lib";
+import { Dialog, PinTanClient, SEPAAccount, Statement, TanRequiredError } from "fints-lib";
+import { login, logout } from "../login";
 import { setLevel } from "../logger";
 import { Command, command, metadata, option } from "clime";
 import { BaseConfig } from "../config";
@@ -21,13 +22,14 @@ async function fetchStatements(
     account: SEPAAccount,
     startDate: Date,
     endDate: Date,
+    dialog?: Dialog,
 ): Promise<Statement[]> {
     let challenge: TanRequiredError | undefined;
     while (true) {
         try {
             return await (challenge
                 ? client.completeDecoupledStatements(challenge)
-                : client.statements(account, startDate, endDate));
+                : client.statements(account, startDate, endDate, dialog));
         } catch (error) {
             if (!(error instanceof TanRequiredError) || !error.isDecoupledTan()) {
                 throw error;
@@ -60,13 +62,15 @@ export default class extends Command {
         }
         setLevel(verbose);
         const client = new PinTanClient(config);
-        const accounts = await client.accounts();
+        const session = await login(client);
+        const { accounts, dialog } = session;
         const account = accounts.find((current: any) => current.iban === iban);
         if (!account) {
             console.error("No account with specified iban found.");
             return;
         }
-        const statements = await fetchStatements(client, account, startDate, endDate);
+        const statements = await fetchStatements(client, account, startDate, endDate, dialog);
+        await logout(session);
         console.info(
             serializer(
                 statements.reduce((result: Transaction[], statement: any) => {

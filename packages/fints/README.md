@@ -134,6 +134,24 @@ try {
 }
 ```
 
+If the user approves the login in an app, wait for the approval and continue with `error.dialog`. Pass the dialog to all
+further calls, as the bank would ask for another approval otherwise. This also applies to orders:
+
+```typescript
+if (error instanceof TanRequiredError && error.isDecoupledTan()) {
+    await client.handleDecoupledTanChallenge(error);
+    const { dialog } = error;
+    const [account] = await client.accounts(dialog);
+    const submission = await client.creditTransfer(account, transfer, dialog);
+    await dialog.end();
+}
+```
+
+`creditTransfer()`, `scheduledCreditTransfer()` and `directDebit()` may ask for the login themselves. Nothing was submitted if
+the `TanRequiredError` contains neither a `creditTransferSubmission` nor a `directDebitSubmission`: Complete the login and
+call the method again with the dialog. The dialog stays open, unless the order itself requires a TAN or a confirmation. In
+this case continue with the dialog of the new error; `completeCreditTransfer()` and the like end it.
+
 ### Interactive TAN via callback (FinTS 4.1 — Experimental)
 
 ```typescript
