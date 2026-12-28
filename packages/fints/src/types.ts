@@ -256,6 +256,14 @@ export interface DirectDebitRequest {
 
 export interface DirectDebitSubmission {
     taskId?: string;
+    /**
+     * - `executed`: The bank confirmed that it processed the order. The amount is still collected on the requested date
+     *   and can be returned by the debtor.
+     * - `received`: The bank accepted the order without confirming that it was processed yet.
+     *
+     * `undefined` as long as the direct debit awaits a TAN.
+     */
+    status?: "executed" | "received";
     messageId: string;
     paymentInformationId: string;
     endToEndId: string;

@@ -54,6 +54,8 @@ func DefaultConfig() *Config {
 				TanMethods: []string{"photo"}, TanFor: []string{"HKCCS", "HKDSE"}, Push: Push{ExpireSeconds: 300}},
 			{ID: "nur-camt", Title: "Umsätze nur als CAMT", Description: "Die Bank bietet kein MT940 (HKKAZ), nur CAMT (HKCAZ).", TanMethods: push, Disable: []string{"HKKAZ"}},
 			{ID: "viele-seiten", Title: "Umsätze auf mehreren Seiten", Description: "Die Bank liefert höchstens 5 Umsätze je Antwort und verlangt einen Aufsetzpunkt (3040).", TanMethods: push, PageSize: 5},
+			{ID: "push-umsaetze-seiten", Title: "Push für Umsätze auf mehreren Seiten", Description: "Jede Seite mit höchstens 5 Umsätzen braucht eine eigene Freigabe, die App bestätigt nach 1 Sekunde.",
+				TanMethods: push, TanFor: []string{"HKKAZ", "HKCAZ"}, PageSize: 5, Push: Push{Mode: PushApprove, AfterSeconds: 1}},
 			{ID: "namensabgleich", Title: "Namensabgleich", Description: "Überweisungen brauchen einen Namensabgleich (VoP) und eine TAN. Bei passendem Namen genügt die TAN.",
 				TanMethods: []string{"tan"}, TanFor: []string{"HKCCS", "HKDSE"}, Push: Push{ExpireSeconds: 300}, Vop: &Vop{}},
 			{ID: "namensabgleich-hkvpa", Title: "Namensabgleich, Bestätigung mit der TAN", Description: "Wie „Namensabgleich“, aber HKVPA muss auch bei passendem Namen mit der TAN kommen.",

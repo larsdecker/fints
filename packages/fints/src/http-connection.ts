@@ -4,6 +4,7 @@ import { encodeBase64, decodeBase64 } from "./utils";
 import { Request } from "./request";
 import { Response } from "./response";
 import { Connection } from "./types";
+import { RedirectError, rejectRedirect } from "./http-redirect";
 
 /**
  * Configuration specifying how to reach the fints server.
@@ -63,7 +64,9 @@ export class HttpConnection extends ConnectionConfig implements Connection {
                         method: "POST",
                         body: encodeBase64(String(request)),
                         signal: controller.signal,
+                        redirect: "manual",
                     });
+                    rejectRedirect(httpRequest, url);
 
                     if (!httpRequest.ok) {
                         throw new Error(`Received bad status code ${httpRequest.status} from FinTS endpoint.`);
@@ -80,6 +83,9 @@ export class HttpConnection extends ConnectionConfig implements Connection {
                     clearTimeout(timeoutId);
                 }
             } catch (error) {
+                if (error instanceof RedirectError) {
+                    throw error;
+                }
                 lastError = error as Error;
                 attempt++;
 

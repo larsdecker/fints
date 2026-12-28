@@ -249,6 +249,33 @@ for (const [name, disable] of [
         assert.equal(list.flatMap((s) => s.transactions).length, 15);
     });
 
+test("push-umsaetze-seiten: alle Seiten trotz Freigabe je Seite", async () => {
+    const c = client("push-umsaetze-seiten");
+    const [giro] = await c.accounts();
+    let promise = c.statements(giro, daysAgo(100), new Date());
+    for (let page = 1; page <= 3; page++) promise = c.completeDecoupledStatements(await tanError(promise));
+    assert.equal((await promise).flatMap((s) => s.transactions).length, 15);
+});
+
+test("Lastschrift: angenommen, aber nicht als ausgeführt gemeldet", async () => {
+    const c = client("push-ueberweisung-auto");
+    const [giro] = await c.accounts();
+    const err = await tanError(
+        c.directDebit(giro, {
+            creditorName: "Max Mustermann",
+            creditorId: "DE98ZZZ09999999999",
+            debtor: { name: "Erika Musterfrau", iban: await erikaIban() },
+            amount: 5,
+            mandateId: "M1",
+            mandateSignatureDate: daysAgo(10),
+            requestedCollectionDate: daysAgo(-5),
+        }),
+    );
+    await c.handleDecoupledTanChallenge(err);
+    assert.equal(err.directDebitSubmission.status, "received");
+    assert.match(err.directDebitSubmission.taskId, /^AUFTRAG-/);
+});
+
 test("nur-camt: Umlaute", async () => {
     const c = client("nur-camt");
     const [giro] = await c.accounts();

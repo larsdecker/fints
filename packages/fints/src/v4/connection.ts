@@ -8,6 +8,7 @@
 import "isomorphic-fetch";
 import { FinTS4Connection, FinTS4TlsOptions } from "./types";
 import { verbose } from "../logger";
+import { RedirectError, rejectRedirect } from "../http-redirect";
 
 /**
  * Configuration for a FinTS 4.1 HTTP connection.
@@ -117,8 +118,10 @@ export class FinTS4HttpConnection implements FinTS4Connection {
                         },
                         body: xmlRequest,
                         signal: controller.signal,
+                        redirect: "manual",
                         ...this.fetchOptions,
                     });
+                    rejectRedirect(httpResponse, this.url);
 
                     if (!httpResponse.ok) {
                         throw new Error(`FinTS 4.1: Received bad status code ${httpResponse.status} from endpoint.`);
@@ -134,6 +137,9 @@ export class FinTS4HttpConnection implements FinTS4Connection {
                     clearTimeout(timeoutId);
                 }
             } catch (error) {
+                if (error instanceof RedirectError) {
+                    throw error;
+                }
                 lastError = error as Error;
                 attempt++;
 

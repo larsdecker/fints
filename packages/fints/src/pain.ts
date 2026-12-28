@@ -6,6 +6,7 @@ import {
     CreditTransferRequest,
     CreditTransferSubmission,
 } from "./types";
+import { ensureSepaIdentifier, ensureSepaText } from "./sepa-text";
 import { unescapeFinTS } from "./utils";
 
 export interface Pain008Message {
@@ -31,6 +32,7 @@ const MAX_AMOUNT = 999999999.99;
 
 function escapeXml(value: string): string {
     return value
+        .normalize("NFC")
         .replace(/&/g, "&amp;")
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
@@ -101,6 +103,21 @@ function ensureText(value: string, description: string) {
     }
 }
 
+/**
+ * Check the parts which direct debits and credit transfers have in common.
+ */
+function ensureOptionalTexts(request: DirectDebitRequest | CreditTransferRequest) {
+    ensureSepaText(request.remittanceInformation ?? "", "Remittance information");
+    ensureSepaIdentifier(request.endToEndId ?? "", "End-to-end identifier");
+    ensureSepaIdentifier(request.messageId ?? "", "Message identifier");
+    ensureSepaIdentifier(request.paymentInformationId ?? "", "Payment information identifier");
+}
+
+function ensureName(value: string, description: string) {
+    ensureText(value, description);
+    ensureSepaText(value.trim(), description);
+}
+
 function namespaceFromDescriptor(descriptor: string): string {
     const unescaped = unescapeFinTS(descriptor);
     const versionMatch = unescaped.match(/pain\.008\.\d{3}\.\d{2}/);
@@ -158,17 +175,20 @@ export function validateDirectDebit(request: DirectDebitRequest, account: SEPAAc
     ensureIban(account.iban, "Creditor IBAN");
     ensureText(account.bic, "Creditor BIC");
     ensureBic(account.bic, "Creditor BIC");
-    ensureText(request.creditorName, "Creditor name");
+    ensureName(request.creditorName, "Creditor name");
     ensureText(request.creditorId, "Creditor identifier");
-    ensureText(request.debtor?.name, "Debtor name");
+    ensureSepaIdentifier(request.creditorId, "Creditor identifier");
+    ensureName(request.debtor?.name, "Debtor name");
     ensureIban(request.debtor?.iban, "Debtor IBAN");
     ensureText(request.mandateId, "Mandate identifier");
+    ensureSepaIdentifier(request.mandateId, "Mandate identifier");
     if (request.debtor.bic) {
         ensureBic(request.debtor.bic, "Debtor BIC");
     }
     ensureAmount(request.amount, "Direct debit amount");
     ensureDate(request.mandateSignatureDate, "Mandate signature date");
     ensureDate(request.requestedCollectionDate, "Requested collection date");
+    ensureOptionalTexts(request);
 }
 
 export function buildPain008(request: DirectDebitRequest, account: SEPAAccount, descriptor: string): Pain008Message {
@@ -311,13 +331,14 @@ export function validateCreditTransfer(request: CreditTransferRequest, account: 
     ensureIban(account.iban, "Debtor IBAN");
     ensureText(account.bic, "Debtor BIC");
     ensureBic(account.bic, "Debtor BIC");
-    ensureText(request.debtorName, "Debtor name");
-    ensureText(request.creditor?.name, "Creditor name");
+    ensureName(request.debtorName, "Debtor name");
+    ensureName(request.creditor?.name, "Creditor name");
     ensureIban(request.creditor?.iban, "Creditor IBAN");
     if (request.creditor.bic) {
         ensureBic(request.creditor.bic, "Creditor BIC");
     }
     ensureAmount(request.amount, "Credit transfer amount");
+    ensureOptionalTexts(request);
     if (request.executionDate) {
         ensureDate(request.executionDate, "Requested execution date");
     }

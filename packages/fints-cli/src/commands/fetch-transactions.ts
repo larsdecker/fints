@@ -1,5 +1,5 @@
 import { subMonths } from "date-fns";
-import { PinTanClient } from "fints-lib";
+import { PinTanClient, SEPAAccount, Statement, TanRequiredError } from "fints-lib";
 import { setLevel } from "../logger";
 import { Command, command, metadata, option } from "clime";
 import { BaseConfig } from "../config";
@@ -14,6 +14,29 @@ export class FetchStatementOptions extends BaseConfig {
 
     @option({ flag: "e", description: "Date of latest transaction to fetch." })
     public end: string;
+}
+
+async function fetchStatements(
+    client: PinTanClient,
+    account: SEPAAccount,
+    startDate: Date,
+    endDate: Date,
+): Promise<Statement[]> {
+    let challenge: TanRequiredError | undefined;
+    while (true) {
+        try {
+            return await (challenge
+                ? client.completeDecoupledStatements(challenge)
+                : client.statements(account, startDate, endDate));
+        } catch (error) {
+            if (!(error instanceof TanRequiredError) || !error.isDecoupledTan()) {
+                throw error;
+            }
+            // Not on stdout, which only contains the transactions.
+            console.error("Please approve the request in your banking app.");
+            challenge = error;
+        }
+    }
 }
 
 @command({ description: "Fetch the statements for a specified account." })
@@ -43,7 +66,7 @@ export default class extends Command {
             console.error("No account with specified iban found.");
             return;
         }
-        const statements = await client.statements(account, startDate, endDate);
+        const statements = await fetchStatements(client, account, startDate, endDate);
         console.info(
             serializer(
                 statements.reduce((result: Transaction[], statement: any) => {
