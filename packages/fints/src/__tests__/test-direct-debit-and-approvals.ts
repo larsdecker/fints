@@ -121,7 +121,7 @@ describe("redirects", () => {
             const client = new PinTanClient({ ...config, url, retryDelay: 1 });
             const error = await failure(client.accounts(), RedirectError);
             expect(error.message).toContain(`${url.replace("/fints", "/other")})`);
-            const connection = new FinTS4HttpConnection({ url, retryDelay: 1 });
+            const connection = new FinTS4HttpConnection({ url, retryDelay: 1, fetchOptions: { redirect: "follow" } });
             await failure(connection.send("<PIN>1</PIN>"), RedirectError);
         });
         expect(requests).toEqual(["/fints", "/fints"]);

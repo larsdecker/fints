@@ -118,8 +118,9 @@ export class FinTS4HttpConnection implements FinTS4Connection {
                         },
                         body: xmlRequest,
                         signal: controller.signal,
-                        redirect: "manual",
                         ...this.fetchOptions,
+                        // Must not be overridden, as the request contains the PIN.
+                        redirect: "manual",
                     });
                     rejectRedirect(httpResponse, this.url);
 
