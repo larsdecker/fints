@@ -29,6 +29,7 @@ const directDebit = {
 };
 
 let bank: TestBank;
+let banks: TestBank[] = [];
 let challenges: TanChallenge[];
 
 function setup(
@@ -37,6 +38,7 @@ function setup(
     connection?: (bank: TestBank) => FinTS4Connection,
 ) {
     bank = new TestBank(options);
+    banks.push(bank);
     challenges = [];
     return new FinTS4Client(
         {
@@ -63,7 +65,11 @@ async function failure<T extends Error>(promise: Promise<unknown>, type: new (..
 }
 
 // Every message of every test has to comply with the specification.
-afterEach(() => expect(bank.violations).toEqual([]));
+afterEach(async () => {
+    const violations = await Promise.all(banks.map((used) => used.takeViolations()));
+    banks = [];
+    expect(violations.flat()).toEqual([]);
+});
 
 const LOGIN = ["anonymous+init+end", "init+end", "init", "DistSigsSign_2_Req"];
 
@@ -327,12 +333,10 @@ describe("payments", () => {
         const executionDate = new Date(2027, 0, 15);
         const submission = await scheduled.scheduledCreditTransfer(account, { ...transfer, executionDate });
         expect(submission).toMatchObject({ taskId: "4711", status: "received" });
-        expect(bank.violations).toEqual([]);
 
         const debit = setup({ paymentAnswer: respond("SubmitPostdatedSEPASingDirDeb_2") });
         expect(await debit.directDebit(account, directDebit)).toMatchObject({ taskId: "4711" });
         expect(bank.executed).toEqual(["SubmitPostdatedSEPASingDirDeb_2"]);
-        expect(bank.violations).toEqual([]);
 
         const b2b = setup({ paymentAnswer: respond("SubmitPostdatedSEPAB2BSingDirDeb_1") });
         await b2b.directDebit(account, { ...directDebit, localInstrument: "B2B" });
@@ -432,6 +436,6 @@ describe("the bank for tests", () => {
             send: (xml) => target.send(xml.replace(pattern, replacement)),
         }));
         await client.accounts().catch((): void => undefined);
-        expect(bank.violations.splice(0).join()).toContain(message);
+        expect((await bank.takeViolations()).join()).toContain(message);
     });
 });

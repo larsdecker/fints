@@ -12,7 +12,7 @@ beforeAll(async () => {
     const url = "http://127.0.0.1:1/fints";
     config = { blz: "12030000", name: "max", pin: bank.pin, url, v4Url, preferredVersion: "4.1", maxRetries: 0 };
 });
-afterEach(() => expect(bank.violations.splice(0)).toEqual([]));
+afterEach(async () => expect(await bank.takeViolations()).toEqual([]));
 afterAll(() => bank.close());
 
 test("uses FinTS 4.1 by HTTP if the bank supports it", async () => {

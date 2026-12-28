@@ -72,12 +72,11 @@ export interface TestBankOptions {
 
 /**
  * A bank for tests, which validates every request and every answer against the schemas and additionally checks the rules
- * of the specification which can't be expressed by them. All violations are collected in `violations`.
+ * of the specification which can't be expressed by them. See `takeViolations()`.
  */
 export class TestBank implements FinTS4Connection {
     public readonly pin = "12345";
     public readonly tan = "123456";
-    public readonly violations: string[] = [];
     public readonly requests: string[] = [];
     public readonly executed: string[] = [];
     public readonly contentTypes: string[] = [];
@@ -85,6 +84,8 @@ export class TestBank implements FinTS4Connection {
 
     private readonly dialogs = new Map<string, { userRef: string; msgNo: number; option: string; approved: boolean }>();
     private readonly pending = new Map<string, XmlNode | "login">();
+    private readonly violations: string[] = [];
+    private readonly unchecked: { fileName: string; contents: string }[] = [];
     private counter = 0;
     private server?: Server;
 
@@ -111,10 +112,18 @@ export class TestBank implements FinTS4Connection {
 
     public async send(xml: string): Promise<string> {
         this.requests.push(xml);
-        this.violations.push(...(await validate(xml)).map((message) => `Request: ${message}`));
         const answer = this.respond(xml);
-        this.violations.push(...(await validate(answer)).map((message) => `Answer: ${message}`));
+        const number = this.requests.length;
+        this.unchecked.push({ fileName: `request-${number}.xml`, contents: xml });
+        this.unchecked.push({ fileName: `answer-${number}.xml`, contents: answer });
         return this.options.transform?.(answer, xml) ?? answer;
+    }
+
+    /**
+     * Returns all violations of the specification since the last call.
+     */
+    public async takeViolations(): Promise<string[]> {
+        return [...this.violations.splice(0), ...(await validate(this.unchecked.splice(0)))];
     }
 
     /** Makes the bank available by HTTP and returns its URL. */
