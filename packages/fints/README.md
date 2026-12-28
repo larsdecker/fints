@@ -797,6 +797,16 @@ const client = new PinTanClient({
 // NODE_ENV=development
 ```
 
+The messages are only printed after enabling the logger. They go to stderr, unless another output is set:
+
+```typescript
+import { logger } from "fints-lib";
+
+logger.silent = false;
+// Optional, e.g. to use winston:
+logger.output = (level, message) => winstonLogger.log(level, message);
+```
+
 ## Missing
 
 ## Submitting a credit transfer

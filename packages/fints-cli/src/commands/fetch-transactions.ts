@@ -1,10 +1,9 @@
-import { subMonths } from "date-fns";
-import { Dialog, PinTanClient, SEPAAccount, Statement, TanRequiredError } from "fints-lib";
+import { Dialog, PinTanClient, SEPAAccount, Statement, TanRequiredError, Transaction } from "fints-lib";
+import { oneMonthBefore } from "../dates";
 import { login, logout } from "../login";
 import { setLevel } from "../logger";
 import { Command, command, metadata, option } from "clime";
 import { BaseConfig } from "../config";
-import { Transaction } from "mt940-js";
 
 export class FetchStatementOptions extends BaseConfig {
     @option({ required: true, flag: "i", description: "IBAN of the account to fetch." })
@@ -51,7 +50,7 @@ export default class extends Command {
             console.error("Invalid start date specified.");
             return;
         }
-        const startDate = start ? new Date(start) : subMonths(endDate, 1);
+        const startDate = start ? new Date(start) : oneMonthBefore(endDate);
         if (isNaN(startDate.getTime())) {
             console.error("Invalid end date specified.");
             return;

@@ -1,4 +1,4 @@
-import { parse as parseDate } from "date-fns";
+import { parseCompactDate } from "./dates";
 import { XMLParser } from "fast-xml-parser";
 import iconv from "iconv-lite";
 
@@ -56,7 +56,7 @@ export const Parse = {
      * @return The parsed date.
      */
     date(str: string): Date {
-        return parseDate(str, "yyyyMMdd", new Date());
+        return parseCompactDate(str);
     },
     /**
      * Parse a xml document to an object.

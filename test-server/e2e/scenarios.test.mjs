@@ -310,6 +310,16 @@ test("Lastschrift: angenommen, aber nicht als ausgeführt gemeldet", async () =>
     assert.match(err.directDebitSubmission.taskId, /^AUFTRAG-/);
 });
 
+test("isExpense ist bei MT940 und CAMT das Gegenteil von isCredit", async () => {
+    for (const scenario of ["ohne-tan", "nur-camt"]) {
+        const c = client(scenario);
+        const [giro] = await c.accounts();
+        const transactions = (await c.statements(giro, daysAgo(60), new Date())).flatMap((s) => s.transactions);
+        assert.deepEqual([...new Set(transactions.map((t) => t.isCredit))].sort(), [false, true]);
+        for (const t of transactions) assert.equal(t.isExpense, !t.isCredit, `${scenario}: ${t.description}`);
+    }
+});
+
 test("nur-camt: Umlaute", async () => {
     const c = client("nur-camt");
     const [giro] = await c.accounts();
