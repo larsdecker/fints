@@ -1,12 +1,11 @@
 /**
  * Parser for ISO 20022 camt.053 (Bank-to-Customer Statement) XML format.
  *
- * This parser extracts transaction data from camt.053 XML responses
+ * This parser extracts transaction data from camt.052 and camt.053 documents
  * as returned by FinTS 4.1 servers for account statement requests.
  */
 import { XMLParser } from "fast-xml-parser";
 import { CamtStatement, CamtEntry } from "./types";
-import { ensureArray, getXmlValue, getXmlString } from "./xml-parser";
 
 /**
  * Parser options for camt XML.
@@ -17,10 +16,27 @@ const camtParserOptions = {
     parseAttributeValue: false,
     parseTagValue: false,
     trimValues: true,
+    removeNSPrefix: true,
     isArray: (name: string) => {
         return ["Stmt", "Ntry", "TxDtls", "Ustrd", "Bal"].includes(name);
     },
 };
+
+function ensureArray<T>(value: T | T[] | undefined | null): T[] {
+    if (value == null) return [];
+    return Array.isArray(value) ? value : [value];
+}
+
+function getXmlValue(node: unknown, path: string): unknown {
+    return path.split(".").reduce<unknown>((current, name) => {
+        return current != null && typeof current === "object" ? (current as Record<string, unknown>)[name] : undefined;
+    }, node);
+}
+
+function getXmlString(node: unknown, path: string): string | undefined {
+    const value = getXmlValue(node, path);
+    return value == null ? undefined : String(value);
+}
 
 /**
  * Parse a date string (YYYY-MM-DD) into a Date object.
@@ -95,13 +111,15 @@ function parseCamtEntry(entry: Record<string, unknown>): CamtEntry {
         // Counterparty (Related Parties)
         // For credit entries, counterparty is the debtor; for debit entries, it's the creditor
         if (creditDebitIndicator === "CRDT") {
-            counterpartyName = getXmlString(firstTx, "RltdPties.Dbtr.Nm");
+            counterpartyName =
+                getXmlString(firstTx, "RltdPties.Dbtr.Nm") || getXmlString(firstTx, "RltdPties.Dbtr.Pty.Nm");
             counterpartyIban = getXmlString(firstTx, "RltdPties.DbtrAcct.Id.IBAN");
             counterpartyBic =
                 getXmlString(firstTx, "RltdAgts.DbtrAgt.FinInstnId.BIC") ||
                 getXmlString(firstTx, "RltdAgts.DbtrAgt.FinInstnId.BICFI");
         } else {
-            counterpartyName = getXmlString(firstTx, "RltdPties.Cdtr.Nm");
+            counterpartyName =
+                getXmlString(firstTx, "RltdPties.Cdtr.Nm") || getXmlString(firstTx, "RltdPties.Cdtr.Pty.Nm");
             counterpartyIban = getXmlString(firstTx, "RltdPties.CdtrAcct.Id.IBAN");
             counterpartyBic =
                 getXmlString(firstTx, "RltdAgts.CdtrAgt.FinInstnId.BIC") ||

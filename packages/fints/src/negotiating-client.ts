@@ -6,10 +6,9 @@
  * of the underlying protocol version.
  *
  * **Negotiation Strategy:**
- * 1. First attempt connection with FinTS 3.0 (the more common protocol)
- * 2. During synchronization, check if the bank advertises FinTS 4.1 support
- * 3. If FinTS 4.1 is supported and preferred, switch to v4.1 client
- * 4. If FinTS 4.1 connection fails, fall back to v3.0
+ * 1. Only use FinTS 3.0, unless FinTS 4.1 is preferred
+ * 2. Ask the server for its FinTS 4.1 bank parameters, which does not require a login
+ * 3. Fall back to FinTS 3.0 if it does not answer with a FinTS 4.1 message
  *
  * Usage:
  * ```typescript
@@ -27,6 +26,7 @@
  */
 import { PinTanClient, PinTanClientConfig } from "./pin-tan-client";
 import { FinTS4Client } from "./v4/client";
+import { FinTS4ResponseError } from "./v4/errors";
 import { SEPAAccount, Balance, Statement, BankCapabilities } from "./types";
 import { verbose } from "./logger";
 
@@ -84,8 +84,7 @@ export interface NegotiatingClientConfig extends PinTanClientConfig {
     tlsOptions?: import("./v4/types").FinTS4TlsOptions;
 
     /**
-     * Preferred HBCI version for FinTS 4.1 negotiation (e.g. "4.1", "4.0").
-     * Defaults to "4.1". Falls back automatically when the bank rejects the version.
+     * @deprecated Has no effect. The version is determined by the namespaces and can't be negotiated.
      */
     preferredHbciVersion?: string;
 }
@@ -128,7 +127,8 @@ export class NegotiatingClient {
             tanCallback: config.tanCallback,
             fetchOptions: config.fetchOptions,
             tlsOptions: config.tlsOptions,
-            preferredHbciVersion: config.preferredHbciVersion,
+            tanMethodId: config.tanMethodId,
+            tanMedium: config.tanMedium,
         });
     }
 
@@ -158,6 +158,10 @@ export class NegotiatingClient {
                 verbose("NegotiatingClient: FinTS 4.1 connection successful.");
                 return "4.1";
             } catch (error) {
+                if (error instanceof FinTS4ResponseError) {
+                    // The bank does support FinTS 4.1, so another problem must not be hidden.
+                    throw error;
+                }
                 verbose(`NegotiatingClient: FinTS 4.1 failed, falling back to 3.0: ${(error as Error).message}`);
             }
         }
@@ -203,8 +207,7 @@ export class NegotiatingClient {
     /**
      * Fetch account statements.
      *
-     * When using FinTS 4.1, statements are fetched in camt.053 format and
-     * converted to the common Statement format for backward compatibility.
+     * When using FinTS 4.1, statements are fetched as camt.052 or MT940, depending on the bank.
      */
     public async statements(account: SEPAAccount, startDate?: Date, endDate?: Date): Promise<Statement[]> {
         const version = await this.detectVersion();
@@ -227,7 +230,7 @@ export class NegotiatingClient {
 
     /**
      * Get the underlying v3.0 client.
-     * Useful for operations only supported in v3.0 (e.g., credit transfers).
+     * Useful for operations only supported in v3.0 (e.g., standing orders).
      */
     public getV3Client(): PinTanClient {
         return this.v3Client;

@@ -48,7 +48,7 @@ test("the certificate is accepted if its authority is configured", async () => {
         {
             method: "POST",
             body: "<Anfrage>ä</Anfrage>",
-            headers: { "content-type": "application/xml; charset=UTF-8", "content-length": "21" },
+            headers: { "content-type": 'application/vnd.fints; charset="UTF-8"', "content-length": "21" },
         },
     ]);
 });
@@ -66,7 +66,8 @@ test("the verification can be disabled", async () => {
 
 test("the client uses its tlsOptions", async () => {
     const config = { url, name: "max", pin: "12345", blz: "12345678", maxRetries: 0 };
-    await new FinTS4Client({ ...config, tlsOptions: { ca: certificate } }).accounts();
+    const client = new FinTS4Client({ ...config, tlsOptions: { ca: certificate } });
+    await expect(client.accounts()).rejects.toThrow("no FinTS 4.1 message");
     expect(requests.length).toBeGreaterThan(0);
 });
 

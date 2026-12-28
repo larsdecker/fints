@@ -3455,6 +3455,11 @@ xml-naming@^0.3.0, xml-naming@^0.3.1:
   resolved "https://registry.yarnpkg.com/xml-naming/-/xml-naming-0.3.1.tgz#e6efc5a78844b95bad49132bd5d8a7d1e639e51a"
   integrity sha512-EJ9yNAfjrIz2z7chbVlj4CD3HkPxXNPD6U6LzhKEfIFlRmEHtl7CN6C0qdPGL4hplTuj2wePPgIZN8aklE/2Og==
 
+xmllint-wasm@^5.3.0:
+  version "5.3.0"
+  resolved "https://registry.yarnpkg.com/xmllint-wasm/-/xmllint-wasm-5.3.0.tgz#2ae270443772cca82df55bcba6507be7b299788b"
+  integrity sha512-sEgRXdf2t13eYCFCURmCE6h2hwleEOIS9VL/jOh9JJJnez2YXIooi2Ghm05/JZEPXyPawN8sMASPVZlmh8Sd6A==
+
 y18n@^5.0.5:
   version "5.0.8"
   resolved "https://registry.npmjs.org/y18n/-/y18n-5.0.8.tgz"

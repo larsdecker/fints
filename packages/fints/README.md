@@ -9,17 +9,31 @@ A client library for communicating with [FinTS servers](https://www.hbci-zka.de/
 
 ---
 
-## ⚠️ FinTS 4.1 / FinTS 4.0 – Experimental Support
+## ⚠️ FinTS 4.1 – Experimental Support
 
-> **Experimental — use with caution in production**
+The library implements the XML-based protocol **FinTS 4.1** (`FinTS4Client`) according to the public specification. It is
+**experimental**, as it has not been tested with a real bank yet:
 
-This library ships a `FinTS4Client` that implements the **FinTS 4.1 XML-based protocol**. This support is **experimental**:
+- **Most German banks only offer FinTS 3.0.** No public list of banks with FinTS 4.1 is known. If in doubt, use `PinTanClient`.
+- **The official schemas of FinTS 4.1 are not public.** The messages were derived from the documents of the specification
+  and are checked against [own schemas](https://github.com/larsdecker/fints/blob/master/packages/fints/src/v4/__tests__/schemas/README.md), which also list the assumptions made.
+- **Supported:** accounts, balances, statements (camt.052 or MT940), holdings, SEPA transfers (also scheduled), SEPA
+  direct debits, TAN methods and media, two-step TAN by `tanCallback`.
+- **Not supported:** signature cards and key files (RAH), encrypted messages, collective orders, standing orders, approval
+  in an app without a TAN (not part of the specification used).
 
-- **Most German retail banks use FinTS 3.0.** FinTS 4.1 is only deployed by a small number of banks and aggregators. If you are unsure which version your bank uses, start with `PinTanClient`.
-- **FinTS 4.0 does not exist as a broadly standardised version.** "FinTS 4.x" refers to the XML-based successor family; the only released version of this family is **4.1**. Any "4.0" fallback in the negotiation logic is a defensive measure for non-standard server implementations.
-- **TAN support is partial.** Interactive PIN+TAN, chipTAN, and pushTAN challenges are handled via a `tanCallback`, but complex multi-step flows (e.g. HHD Flickercode, QR-TAN) may require additional handling on your side.
-- **BPD/UPD parsing applies best-effort heuristics.** Different banks use slightly different element names and nesting structures in their XML responses. The parser tries several fallback paths, but previously unseen banks may require additional mapping.
-- **No write operations.** `FinTS4Client` is read-only (accounts, balances, camt statements). Transfers and direct debits are only available in `PinTanClient` (FinTS 3.0).
+If your bank offers FinTS 4.1, feedback is very welcome.
+
+### Upgrading from 0.17
+
+The implementation of FinTS 4.1 up to version 0.17 used a message format no bank understands and was replaced:
+
+- The functions to build and parse single messages (`buildMessage()`, `buildSegment()`, `parseResponse()`, …) were removed.
+- `accounts()` returns the accounts of the user parameters, some of them may not have an IBAN.
+- `balance()` throws an error instead of returning zeros if the bank does not provide a balance.
+- Errors of the bank are thrown as `FinTS4ResponseError`, failed connections as `FinTS4ConnectionError`.
+- `TanChallenge` contains `validUntil` instead of `challengeValidSeconds`, `tanMethodId` instead of `tanMethodName`.
+- `preferredHbciVersion` has no effect any longer, as the version can't be negotiated in FinTS 4.1.
 
 ---
 
@@ -188,7 +202,7 @@ const statements = await client.camtStatements(accounts[0]);
 ## Features
 
 - **FinTS 3.0 (Stable)**: Full support for FinTS 3.0 (HBCI 300) — accounts, balances, statements, credit transfers, direct debits
-- **FinTS 4.1 (Experimental)**: XML-based protocol — accounts, balances, camt.053 statements, interactive TAN, version negotiation
+- **FinTS 4.1 (Experimental)**: XML-based protocol — accounts, balances, statements, holdings, transfers, direct debits, interactive TAN
 - **Enhanced Error Handling**: Comprehensive error code mapping with specific exception types
 - **Timeout & Retry**: Configurable HTTP timeouts and automatic retry with exponential backoff
 - **Multi-Step TAN Flows**: Enhanced support for complex TAN authentication flows
@@ -231,8 +245,8 @@ const client = new FinTS4Client({
     debug: false,
     // Interactive TAN callback (invoked automatically on 0030 challenges):
     tanCallback: async (challenge) => promptUser(challenge.challengeText),
-    // Preferred HBCI version — falls back to "4.0", then "3.0" on rejection:
-    preferredHbciVersion: "4.1",
+    tanMethodId: "912", // see client.tanMethods(), default: first one allowed by the bank
+    tanMedium: "My phone", // see client.tanMedia(), if the bank asks for one
     // Custom TLS agent for banks with private CA certificates (Node.js only):
     fetchOptions: {
         agent: createTlsAgent({
@@ -297,7 +311,7 @@ try {
     const statements = await client.camtStatements(accounts[0]);
 } catch (error) {
     if (error instanceof FinTS4TanRequiredError) {
-        console.error("TAN required:", error.challengeText);
+        console.error("TAN required:", error.challenge.challengeText);
         // Solution: configure tanCallback in FinTS4Client
     }
 }
