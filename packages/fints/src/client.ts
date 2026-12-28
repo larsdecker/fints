@@ -48,7 +48,7 @@ import {
     BankCapabilities,
     TanMedium,
 } from "./types";
-import { read } from "mt940-js";
+import { parseMt940 } from "./mt940";
 import { parse86Structured } from "./mt940-86-structured";
 import { MT535Parser } from "./mt535";
 import {
@@ -533,12 +533,10 @@ export abstract class Client {
             // Every part is a complete XML document and needs to be parsed on its own.
             return parts.flatMap((document) => parseCamt052(document));
         }
-        const unprocessedStatements = await read(Buffer.from(parts.join(""), "latin1"));
-        return unprocessedStatements.map((statement) => {
+        return parseMt940(parts.join("")).map((statement) => {
             const transactions = statement.transactions.map((transaction) => {
                 const descriptionStructured = parse86Structured(transaction.description);
-                // mt940-js only recognizes the transaction codes of a few Dutch banks as income.
-                return { ...transaction, isExpense: !transaction.isCredit, descriptionStructured };
+                return { ...transaction, descriptionStructured };
             });
             return { ...statement, transactions };
         });

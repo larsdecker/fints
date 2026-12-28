@@ -1,9 +1,8 @@
 import { subMonths } from "date-fns";
-import { PinTanClient, SEPAAccount, Statement, TanRequiredError } from "fints-lib";
+import { PinTanClient, SEPAAccount, Statement, TanRequiredError, Transaction } from "fints-lib";
 import { setLevel } from "../logger";
 import { Command, command, metadata, option } from "clime";
 import { BaseConfig } from "../config";
-import { Transaction } from "mt940-js";
 
 export class FetchStatementOptions extends BaseConfig {
     @option({ required: true, flag: "i", description: "IBAN of the account to fetch." })

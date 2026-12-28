@@ -116,6 +116,7 @@ exports[`statements 1`] = `
         "id": "d9c7f240343c7e5951babcd798b4e5e7",
         "isCredit": true,
         "isExpense": false,
+        "isReversal": false,
         "valueDate": "2015-01-01",
       },
     ],
@@ -159,6 +160,7 @@ exports[`statements 1`] = `
         "id": "d7c233aba577561f87ce2be780ef10ec",
         "isCredit": true,
         "isExpense": false,
+        "isReversal": false,
         "valueDate": "2015-03-01",
       },
       {
@@ -183,6 +185,7 @@ exports[`statements 1`] = `
         "id": "908ed8c5837b54fb406ea4f1137a6629",
         "isCredit": true,
         "isExpense": false,
+        "isReversal": false,
         "valueDate": "2015-03-01",
       },
     ],
