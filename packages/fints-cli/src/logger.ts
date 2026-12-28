@@ -1,26 +1,16 @@
-import { logger as libLogger } from "fints-lib";
-import * as Winston from "winston";
+import { logger } from "fints-lib";
 
-const transport = new Winston.transports.Console({
-    level: "verbose",
-    format: Winston.format.combine(
-        Winston.format.timestamp({ format: "YYYY-MM-DDTHH:mm:ss" }),
-        Winston.format.colorize(),
-        Winston.format.printf((param: any) => `${param.timestamp} - ${param.level}: ${param.message}`),
-    ),
-});
-
-libLogger.silent = false;
-libLogger.add(transport);
-
+/**
+ * Print the messages of the library. They are written to stderr, as stdout only contains the results.
+ */
 export function setLevel(isVerbose: boolean) {
-    const level = isVerbose ? "verbose" : "info";
-    transport.level = level;
+    logger.silent = false;
+    logger.output = (level, message) => {
+        if (level === "verbose" && !isVerbose) {
+            return;
+        }
+        // The Swedish format equals ISO 8601, but in the local time zone.
+        const timestamp = new Date().toLocaleString("sv-SE").replace(" ", "T");
+        console.error(`${timestamp} - ${level}: ${message}`);
+    };
 }
-
-export const logger = Winston.createLogger({ transports: [transport] });
-
-export const verbose = logger.verbose;
-export const info = logger.info;
-export const warn = logger.warn;
-export const error = logger.error;

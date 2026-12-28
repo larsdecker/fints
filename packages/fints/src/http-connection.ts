@@ -1,4 +1,3 @@
-import "isomorphic-fetch";
 import { verbose } from "./logger";
 import { encodeBase64, decodeBase64 } from "./utils";
 import { Request } from "./request";

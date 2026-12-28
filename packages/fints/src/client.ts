@@ -1,4 +1,3 @@
-import "isomorphic-fetch";
 import { Dialog, DialogConfig, PendingStatements, PendingTransfer } from "./dialog";
 import { Parse } from "./parse";
 import {
